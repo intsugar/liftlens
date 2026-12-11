@@ -18,7 +18,8 @@ const exSel = $("exercise"), hEx = $("h-exercise");
 for (const [k, e] of Object.entries(EXERCISES)) exSel.add(new Option(e.name, k));
 const prefs = store.get(PREFS, {});
 exSel.value = prefs.exercise || "dips"; $("unit").value = prefs.unit || "lb"; $("ecc").value = prefs.ecc || 2.5;
-$("date").value = new Date().toISOString().slice(0, 10);
+const localDate = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+$("date").value = localDate(new Date());
 
 document.querySelectorAll(".tab").forEach((b) => b.addEventListener("click", () => showView(b.dataset.view)));
 function showView(v) {
@@ -40,7 +41,7 @@ function setFile(f) {
   state.url = URL.createObjectURL(f);
   drop.classList.add("has");
   $("drop-text").textContent = `${f.name} · ${(f.size / 1e6).toFixed(0)} MB`;
-  if (f.lastModified) $("date").value = new Date(f.lastModified - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
+  if (f.lastModified) $("date").value = localDate(new Date(f.lastModified));
   $("go").disabled = false;
   loadModel().catch(() => {});   // warm up the model while they fill in the form
 }
@@ -284,7 +285,7 @@ function renderHistory() {
     tr.insertCell().appendChild(del);
   }
 }
-$("h-export").addEventListener("click", () => download(new Blob([JSON.stringify(store.get(STORE, []), null, 1)], { type: "application/json" }), `liftlens-backup-${new Date().toISOString().slice(0, 10)}.json`));
+$("h-export").addEventListener("click", () => download(new Blob([JSON.stringify(store.get(STORE, []), null, 1)], { type: "application/json" }), `liftlens-backup-${localDate(new Date())}.json`));
 $("h-import").addEventListener("change", async (e) => {
   const f = e.target.files[0]; if (!f) return;
   try {
