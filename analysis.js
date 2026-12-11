@@ -1,6 +1,6 @@
 // Turns per-frame pose landmarks into reps, phases, angles, speeds, scores and coach notes.
 // Pure functions: no DOM. Works in the browser and in Node (for testing).
-import { EXERCISES, LM } from "./exercises.js";
+import { EXERCISES, LM } from "./exercises.js?v=3";
 
 const BAND = 0.07;      // within 7% of a rep's range counts as "at the end" of that range
 const MIN_VIS = 0.45;   // landmark visibility below this is treated as missing

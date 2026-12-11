@@ -1,9 +1,9 @@
 // LiftLens UI controller
-import { EXERCISES } from "./exercises.js";
-import { analyze } from "./analysis.js";
-import { trackVideo, loadModel } from "./pose.js";
-import { timeline, tempoChart, romChart, speedChart, progressChart } from "./charts.js";
-import { drawFrame, drawSummary, exportVideo } from "./overlay.js";
+import { EXERCISES } from "./exercises.js?v=3";
+import { analyze } from "./analysis.js?v=3";
+import { trackVideo, loadModel } from "./pose.js?v=3";
+import { timeline, tempoChart, romChart, speedChart, progressChart } from "./charts.js?v=3";
+import { drawFrame, drawSummary, exportVideo } from "./overlay.js?v=3";
 
 const $ = (id) => document.getElementById(id);
 const STORE = "liftlens.sessions.v1", PREFS = "liftlens.prefs.v1";

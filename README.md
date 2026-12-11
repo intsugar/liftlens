@@ -43,4 +43,6 @@ Expect angles to be within roughly 5–10°. That's good for comparing your own 
 
 No build step and no server: any static host (GitHub Pages) serves it as is.
 
+When you change a file, bump the `?v=` number on the `import` lines and in `index.html`. That way browsers load the new version right away instead of a cached copy.
+
 *Not medical advice. Stop if anything hurts.*
