@@ -1,10 +1,10 @@
 // LiftLens UI controller
-import { EXERCISES } from "./exercises.js?v=6";
-import { analyze } from "./analysis.js?v=6";
-import { trackVideo, loadModel } from "./pose.js?v=6";
-import { timeline, tempoChart, romChart, speedChart, progressChart, barChart, COLORS } from "./charts.js?v=6";
-import { analyzeJumps } from "./jumps.js?v=6";
-import { drawFrame, drawSummary, exportVideo, canvasSize } from "./overlay.js?v=6";
+import { EXERCISES } from "./exercises.js?v=7";
+import { analyze } from "./analysis.js?v=7";
+import { trackVideo, loadModel } from "./pose.js?v=7";
+import { timeline, tempoChart, romChart, speedChart, progressChart, barChart, COLORS } from "./charts.js?v=7";
+import { analyzeJumps } from "./jumps.js?v=7";
+import { drawFrame, drawSummary, exportVideo, canvasSize } from "./overlay.js?v=7";
 
 const $ = (id) => document.getElementById(id);
 const STORE = "liftlens.sessions.v1", PREFS = "liftlens.prefs.v1";
@@ -163,7 +163,7 @@ function renderResults() {
     kpi("Time under tension", Math.round(s.tut), "s", "all reps"),
     kpi("Peak speed", s.peakSpeed.toFixed(2), "m/s", `avg ${s.avgConSpeed.toFixed(2)} m/s lifting`),
     kpi("Speed loss, last rep", Math.round(s.lastSpeedLoss), "%", "vs best early rep"),
-    ...(s.minKneeRatio != null ? [kpi("Knee tracking", Math.round(s.minKneeRatio * 100), "%", "narrowest knee width vs feet", s.minKneeRatio >= (r.meta.exercise === "sumosquats" ? 0.95 : 0.85) ? "var(--green)" : "var(--orange)")] : []),
+    ...(s.minKneeRatio != null ? [kpi("Knee tracking", Math.round(s.minKneeRatio * 100), "%", "narrowest knee width vs feet", s.minKneeRatio >= (r.meta.exercise === "sumosquats" ? 0.9 : 0.85) ? "var(--green)" : "var(--orange)")] : []),
   ] : []));
   if (r.meta.kneeTrack) setHTML("checks-legend", 'Checks, in order: lowering time, depth, lockout, control, full range, knees out over toes. <span class="dot ok"></span>good <span class="dot warn"></span>needs work <span class="dot bad"></span>off target. Front view points: 25 / 20 / 10 / 15 / 10 / 20 (depth and lockout are judged loosely from the front).');
 

@@ -1,6 +1,6 @@
 // Turns per-frame pose landmarks into reps, phases, angles, speeds, scores and coach notes.
 // Pure functions: no DOM. Works in the browser and in Node (for testing).
-import { EXERCISES, LM } from "./exercises.js?v=6";
+import { EXERCISES, LM } from "./exercises.js?v=7";
 
 const BAND = 0.07;      // within 7% of a rep's range counts as "at the end" of that range
 const MIN_VIS = 0.45;   // landmark visibility below this is treated as missing
@@ -287,7 +287,7 @@ export function analyze(frames, opts) {
     ];
     if (kneeTrack && r.kneeRatio != null) {
       // front view: add knee tracking (20 pts) and make room by weighting depth/lockout/range less
-      const okR = opts.exercise === "sumosquats" ? 0.95 : 0.85;
+      const okR = opts.exercise === "sumosquats" ? 0.9 : 0.85;
       const kr = r.kneeRatio;
       const st = kr >= okR ? "ok" : kr >= okR - 0.15 ? "warn" : "bad";
       const scale = { closed: 20 / 25, open: 10 / 20, rom: 10 / 15 };
@@ -343,6 +343,7 @@ export function coachNotes(ex, reps, s, eccTarget, key) {
     return notes;
   }
   const push = ex.type === "push";
+  const slack = s.view === "front" ? 10 : 0;   // looser angle judgement from the front
   const lowerWord = push ? "lowering" : "lowering (return)";
   // tempo
   if (s.avgEcc < eccTarget * 0.8) {
@@ -353,7 +354,7 @@ export function coachNotes(ex, reps, s, eccTarget, key) {
     notes.push({ level: "ok", title: "Controlled lowering", body: `You averaged ${s.avgEcc.toFixed(1)} s on the ${lowerWord}, at or near your ${eccTarget} s target. Keep it.` });
   }
   // closed end
-  if (s.avgClosed > ex.closed + 5) {
+  if (s.avgClosed > ex.closed + 5 + slack) {
     notes.push({ level: "warn", title: push ? "Go a bit deeper" : "Finish the squeeze",
       body: push
         ? `Your ${ex.angleName.toLowerCase()} bottomed out around ${Math.round(s.avgClosed)}°. Aim for about ${ex.closed}° if your joints feel good, and get there with a slower descent, not by dropping.`
@@ -362,7 +363,7 @@ export function coachNotes(ex, reps, s, eccTarget, key) {
     notes.push({ level: "ok", title: push ? "Good depth" : "Full squeeze", body: `Average ${Math.round(s.avgClosed)}° at the ${push ? "bottom" : "top"} (target ${ex.closed}°).` });
   }
   // open end
-  if (s.avgOpen < ex.open - 5) {
+  if (s.avgOpen < ex.open - 5 - slack) {
     notes.push({ level: "warn", title: push ? "Lock out fully" : "Get the full stretch",
       body: push ? `You stopped around ${Math.round(s.avgOpen)}°. Finish each rep closer to ${ex.open}°.` : `You only opened to about ${Math.round(s.avgOpen)}°. Let the ${ex.angleName.toLowerCase()} straighten to ~${ex.open}° for the full stretch.` });
   }
@@ -388,7 +389,7 @@ export function coachNotes(ex, reps, s, eccTarget, key) {
   if (s.view === "front") {
     notes.push({ level: "info", title: "Filmed from the front", body: "Rep count and tempo are exact. Depth and lockout angles are estimates (about ±15°), so those checks are scored loosely. Film from the side when you want to check depth and lockout precisely." });
     if (s.minKneeRatio != null) {
-      const okR = key === "sumosquats" ? 0.95 : 0.85;
+      const okR = key === "sumosquats" ? 0.9 : 0.85;
       const caved = reps.filter((r) => r.kneeRatio < okR).map((r) => r.rep);
       if (caved.length) notes.push({ level: "warn", title: `Knees drifted in on rep${caved.length > 1 ? "s" : ""} ${caved.join(", ")}`, body: `At their narrowest your knees were ${Math.round(s.minKneeRatio * 100)}% of your foot width. Push your knees out over your toes, especially on the way up${key === "sumosquats" ? ". In a sumo stance they should track wide, in line with your toes" : ""}.` });
       else notes.push({ level: "ok", title: "Knees tracked out over your toes", body: `Your knees stayed at least ${Math.round(s.minKneeRatio * 100)}% of your foot width at the bottom of every rep. Good knee control.` });
