@@ -2,7 +2,7 @@
 
 Upload a video of one set and get a rep-by-rep breakdown of your lift: range of motion, tempo (lowering, turnaround, lifting), time under tension, speed, speed loss, a 0–100 form score per rep and coaching notes. You can also play the video back with an overlay or download it as an annotated video.
 
-**Privacy:** everything runs in your browser. Your video is never uploaded anywhere. Saved sessions stay in your browser's local storage.
+**Privacy:** everything runs in your browser. Your video is never uploaded anywhere, and saved sessions stay in your browser's local storage. The pose tracking library, Google MediaPipe, sends Google anonymous performance and usage metrics about the library, never your video or images. See [Google's privacy policy](https://policies.google.com/privacy).
 
 ## Use it
 

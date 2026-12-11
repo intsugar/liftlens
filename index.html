@@ -23,7 +23,7 @@
     <section id="view-analyze" class="view">
       <div class="card" id="setup">
         <h1>Analyze a set</h1>
-        <p class="muted">Upload a video of one set. LiftLens tracks your joints, counts reps and measures range, tempo, time under tension and speed. <b>Your video never leaves this device.</b></p>
+        <p class="muted">Upload a video of one set. LiftLens tracks your joints, counts reps and measures range, tempo, time under tension and speed. <b>Your video never leaves this device.</b> <span class="small">(The pose library, Google MediaPipe, sends Google anonymous performance metrics, never your video. <a href="https://policies.google.com/privacy" target="_blank" rel="noopener">Google privacy policy</a>.)</span></p>
 
         <label class="drop" id="drop">
           <input type="file" id="file" accept="video/*" hidden>
@@ -54,6 +54,7 @@
             <li>1080p at 30 fps is plenty. Trim the video to the set if you can.</li>
           </ul>
         </details>
+        <p class="err" id="err" role="alert" hidden></p>
         <button class="btn primary" id="go" disabled>Analyze video</button>
       </div>
 
@@ -168,7 +169,7 @@
     </section>
   </main>
 
-  <footer class="foot muted small">LiftLens runs entirely in your browser. Videos are never uploaded. Not medical advice; stop if anything hurts.</footer>
+  <footer class="foot muted small">LiftLens runs entirely in your browser. Videos are never uploaded. Google MediaPipe, which does the pose tracking, sends Google anonymous usage and performance metrics (<a href="https://policies.google.com/privacy" target="_blank" rel="noopener">privacy policy</a>). Not medical advice; stop if anything hurts.</footer>
   <script type="module" src="app.js"></script>
 </body>
 </html>

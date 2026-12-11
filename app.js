@@ -58,6 +58,7 @@ $("cancel").addEventListener("click", () => state.abort?.abort());
 
 async function run() {
   store.set(PREFS, { exercise: exSel.value, unit: $("unit").value, ecc: $("ecc").value });
+  showError("");
   $("setup").hidden = true; $("results").hidden = true; $("progress").hidden = false;
   setProgress(0, "Loading video…");
   state.abort = new AbortController(); state.saved = false;
@@ -82,10 +83,18 @@ async function run() {
     runAnalysis();
   } catch (e) {
     $("progress").hidden = true; $("setup").hidden = false;
-    if (e.name !== "AbortError") alert(e.message || String(e));
+    if (e.name !== "AbortError") {
+      console.error(e);
+      const raw = e.message || String(e);
+      const friendly = /Graph|Calculator|INTERNAL|INVALID_ARGUMENT|RET_CHECK/.test(raw)
+        ? "The pose tracker hit an error on this video. Reload the page and try again. If it keeps happening, re-export the video as a 1080p H.264 MP4 (most phone editors can) or try another browser."
+        : raw;
+      showError(friendly);
+    }
   }
 }
 
+function showError(msg) { const el = $("err"); el.textContent = msg; el.hidden = !msg; }
 function setProgress(p, msg) { $("prog-bar").style.width = `${Math.round(p * 100)}%`; $("prog-text").textContent = msg; }
 
 function runAnalysis(trim = {}) {

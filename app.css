@@ -105,3 +105,5 @@ td .del { background: none; border: 0; color: var(--muted); cursor: pointer; fon
   .grid2 { grid-template-columns: 1fr; }
   .kpi .v { font-size: 26px; }
 }
+.err { background: rgba(255,80,70,.12); border: 1px solid rgba(255,80,70,.4); color: #ffb4ae; border-radius: 12px; padding: 10px 12px; font-size: 14px; margin: 0 0 12px; }
+a { color: var(--green); }
