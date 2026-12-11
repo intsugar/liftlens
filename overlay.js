@@ -1,0 +1,286 @@
+// Draws the analysis overlay (skeleton, angle arc, header, glass stats panel, live graph)
+// on a canvas over the video, and the end-of-set summary card. Also exports the result as a video.
+import { EXERCISES } from "./exercises.js";
+
+const C = { green: "#34d359", blue: "#409fff", yellow: "#ffcc00", purple: "#bf78ff", orange: "#ff9f0a", red: "#ff5046", grey: "#a0a0a8", white: "#fff" };
+const FONT = "Inter, ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
+const supportsFilter = (() => { try { const c = document.createElement("canvas").getContext("2d"); return "filter" in c; } catch { return false; } })();
+
+function idxAt(series, t) {
+  let lo = 0, hi = series.length - 1;
+  while (lo < hi) { const m = (lo + hi) >> 1; if (series[m].t < t) lo = m + 1; else hi = m; }
+  return lo > 0 && Math.abs(series[lo - 1].t - t) < Math.abs(series[lo].t - t) ? lo - 1 : lo;
+}
+
+function tabsFor(type) {
+  return type === "push"
+    ? [["eccentric", "Lower", C.blue], ["closed", "Bottom", C.yellow], ["concentric", "Drive", C.green], ["open", "Lockout", "#8a8a90"]]
+    : [["concentric", "Pull", C.green], ["closed", "Squeeze", C.yellow], ["eccentric", "Lower", C.blue], ["open", "Stretch", "#8a8a90"]];
+}
+
+function glass(ctx, src, x, y, w, h, r, alpha = 0.78) {
+  ctx.save();
+  ctx.beginPath(); ctx.roundRect(x, y, w, h, r); ctx.clip();
+  if (supportsFilter && src) {
+    ctx.filter = `blur(${Math.round(h * 0.05 + 8)}px)`;
+    ctx.drawImage(src, 0, 0, ctx.canvas.width, ctx.canvas.height);
+    ctx.filter = "none";
+  }
+  ctx.fillStyle = `rgba(18,18,20,${supportsFilter ? alpha : Math.min(0.9, alpha + 0.1)})`;
+  ctx.fillRect(x, y, w, h);
+  ctx.restore();
+  ctx.save(); ctx.beginPath(); ctx.roundRect(x, y, w, h, r); ctx.strokeStyle = "rgba(255,255,255,.16)"; ctx.lineWidth = Math.max(1, r * 0.04); ctx.stroke(); ctx.restore();
+}
+
+const font = (w, px) => `${w} ${px}px ${FONT}`;
+function text(ctx, s, x, y, f, color, align = "left", base = "alphabetic") {
+  ctx.font = f; ctx.fillStyle = color; ctx.textAlign = align; ctx.textBaseline = base; ctx.fillText(s, x, y);
+}
+function ring(ctx, cx, cy, r, th, frac, color) {
+  ctx.lineCap = "round"; ctx.lineWidth = th;
+  ctx.strokeStyle = "rgba(255,255,255,.15)"; ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.stroke();
+  if (frac > 0.003) { ctx.strokeStyle = color; ctx.beginPath(); ctx.arc(cx, cy, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(1, frac)); ctx.stroke(); }
+}
+
+/** draw one frame. video: HTMLVideoElement (already at time t), result: analysis output, meta extras */
+export function drawFrame(ctx, video, result, t, info) {
+  const W = ctx.canvas.width, H = ctx.canvas.height;
+  ctx.drawImage(video, 0, 0, W, H);
+  const k = W / result.meta.width;                    // analysis px -> canvas px
+  const u = Math.min(W / 1080, H / 1920) * (W > H ? 1.25 : 1);   // layout unit
+  const ex = EXERCISES[result.meta.exercise];
+  const s = result.series, i = idxAt(s, t), cur = s[i];
+  const pts = result.points[i];
+  const inSet = t >= result.meta.setStart - 0.05 && t <= result.meta.setEnd + 0.05;
+  const reps = result.reps;
+  const curRep = reps.filter((r) => t >= r.tStart - 0.02).length;
+
+  // ---- skeleton ----
+  const P = (n) => (pts[n] ? [pts[n][0] * k, pts[n][1] * k] : null);
+  const [ja, jb, jc] = ex.joints;
+  const A = P(ja), B = P(jb), Cc = P(jc);
+  const lw = Math.max(2, 7 * u);
+  // trail of tracked point (last 0.8 s)
+  ctx.strokeStyle = C.green; ctx.lineWidth = Math.max(2, 4 * u); ctx.lineJoin = "round"; ctx.beginPath();
+  for (let j = Math.max(0, i - Math.round(result.meta.fps * 0.8)); j <= i; j++) {
+    const p = result.points[j][ex.track]; if (!p) continue;
+    const q = [p[0] * k, p[1] * k]; j === Math.max(0, i - Math.round(result.meta.fps * 0.8)) ? ctx.moveTo(...q) : ctx.lineTo(...q);
+  }
+  ctx.stroke();
+  if (A && B && Cc) {
+    const a1 = Math.atan2(A[1] - B[1], A[0] - B[0]), a2 = Math.atan2(Cc[1] - B[1], Cc[0] - B[0]);
+    let d = a2 - a1; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI;
+    const R = 85 * u;
+    ctx.fillStyle = "rgba(52,211,89,.28)"; ctx.beginPath(); ctx.moveTo(...B); ctx.arc(B[0], B[1], R, a1, a1 + d, d < 0); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = C.green; ctx.lineWidth = Math.max(2, 6 * u); ctx.beginPath(); ctx.arc(B[0], B[1], R, a1, a1 + d, d < 0); ctx.stroke();
+  }
+  ctx.strokeStyle = "#fff"; ctx.lineWidth = lw; ctx.lineCap = "round";
+  const bones = [[ja, jb], [jb, jc]];
+  if (!bones.some(([p, q]) => (p === "shoulder" && q === "hip") || (q === "shoulder" && p === "hip"))) bones.push(["shoulder", "hip"]);
+  for (const [p, q] of bones) { const a = P(p), b = P(q); if (a && b) { ctx.beginPath(); ctx.moveTo(...a); ctx.lineTo(...b); ctx.stroke(); } }
+  for (const n of new Set(bones.flat())) {
+    const p = P(n); if (!p) continue;
+    ctx.fillStyle = "rgba(30,30,30,.9)"; ctx.beginPath(); ctx.arc(p[0], p[1], 15 * u, 0, 7); ctx.fill();
+    ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(p[0], p[1], 10 * u, 0, 7); ctx.fill();
+  }
+  if (B) { ctx.strokeStyle = C.green; ctx.lineWidth = Math.max(2, 4 * u); ctx.beginPath(); ctx.arc(B[0], B[1], 22 * u, 0, 7); ctx.stroke(); }
+
+  // ---- speed chip by the tracked point ----
+  const tp = P(ex.track);
+  if (inSet && tp && cur.speed > 0.06) {
+    const down = cur.vy > 0, col = down ? C.blue : C.green;
+    const label = cur.speed.toFixed(2);
+    ctx.font = font(600, 44 * u); const tw = ctx.measureText(label).width; ctx.font = font(500, 30 * u); const uw = ctx.measureText("m/s").width;
+    const w = 70 * u + tw + 12 * u + uw + 26 * u, h = 76 * u;
+    const x = Math.min(W - w - 20 * u, Math.max(20 * u, tp[0] + 50 * u)), y = Math.min(H * 0.6, Math.max(200 * u, tp[1] - 130 * u));
+    glass(ctx, video, x, y, w, h, h / 2, 0.7);
+    ctx.fillStyle = col; ctx.beginPath(); ctx.arc(x + 38 * u, y + h / 2, 26 * u, 0, 7); ctx.fill();
+    ctx.fillStyle = "#fff"; ctx.beginPath(); const cx = x + 38 * u, cy = y + h / 2, a = 12 * u;
+    if (down) { ctx.moveTo(cx - a, cy - 1 * u); ctx.lineTo(cx + a, cy - 1 * u); ctx.lineTo(cx, cy + a + 2 * u); } else { ctx.moveTo(cx - a, cy + 1 * u); ctx.lineTo(cx + a, cy + 1 * u); ctx.lineTo(cx, cy - a - 2 * u); }
+    ctx.fill(); ctx.fillRect(cx - 4 * u, down ? cy - 14 * u : cy, 8 * u, 14 * u);
+    text(ctx, label, x + 76 * u, y + h / 2, font(600, 44 * u), "#fff", "left", "middle");
+    text(ctx, "m/s", x + 82 * u + tw, y + h / 2 + 4 * u, font(500, 30 * u), C.grey, "left", "middle");
+  }
+
+  // ---- header ----
+  const hx = 30 * u, hy = 30 * u, hw = Math.min(W - 60 * u, 1020 * u), hh = 124 * u;
+  glass(ctx, video, hx, hy, hw, hh, hh / 2);
+  ring(ctx, hx + 66 * u, hy + hh / 2, 30 * u, 9 * u, reps.length ? curRep / reps.length : 0, C.green);
+  text(ctx, info.title || ex.name, hx + 124 * u, hy + 56 * u, font(600, 44 * u), "#fff");
+  const el = Math.max(0, t - result.meta.setStart);
+  const sub = [info.loadText, `${Math.floor(el / 60)}:${String(Math.floor(el % 60)).padStart(2, "0")}`].filter(Boolean).join("  ·  ");
+  text(ctx, sub, hx + 124 * u, hy + 98 * u, font(400, 30 * u), C.grey);
+  ctx.font = font(500, 40 * u); const dw = ctx.measureText(`/${reps.length}`).width;
+  text(ctx, `/${reps.length}`, hx + hw - 36 * u, hy + hh / 2 + 16 * u, font(500, 40 * u), C.grey, "right");
+  text(ctx, String(curRep), hx + hw - 40 * u - dw, hy + hh / 2 + 22 * u, font(700, 68 * u), C.green, "right");
+
+  // ---- angle badge ----
+  const lab = `${Math.round(cur.angle)}°`; ctx.font = font(600, 50 * u); const bw = ctx.measureText(lab).width + 56 * u;
+  glass(ctx, video, 56 * u, hy + hh + 40 * u, bw, 86 * u, 43 * u, 0.7);
+  text(ctx, lab, 56 * u + bw / 2, hy + hh + 83 * u, font(600, 50 * u), "#fff", "center", "middle");
+
+  // ---- panel ----
+  const pw = Math.min(W - 60 * u, 1020 * u), ph = 600 * u, px = 30 * u, py = H - ph - 30 * u;
+  glass(ctx, video, px, py, pw, ph, 56 * u);
+  const tabs = tabsFor(result.meta.type);
+  const tx0 = px + 32 * u, tw = (pw - 64 * u) / 4;
+  ctx.fillStyle = "rgba(255,255,255,.08)"; ctx.beginPath(); ctx.roundRect(tx0, py + 30 * u, pw - 64 * u, 82 * u, 28 * u); ctx.fill();
+  const ph_ = inSet ? cur.phase : "open";
+  tabs.forEach(([key, name, col], j) => {
+    const bx = tx0 + j * tw, on = key === ph_;
+    if (on) {
+      ctx.fillStyle = "rgba(255,255,255,.2)"; ctx.beginPath(); ctx.roundRect(bx + 6 * u, py + 36 * u, tw - 12 * u, 70 * u, 24 * u); ctx.fill();
+      ctx.fillStyle = col; ctx.beginPath(); ctx.roundRect(bx + tw / 2 - 26 * u, py + 95 * u, 52 * u, 6 * u, 3 * u); ctx.fill();
+    }
+    text(ctx, name, bx + tw / 2, py + 71 * u, font(500, 32 * u), on ? "#fff" : C.grey, "center", "middle");
+  });
+  // ring gauge
+  const rcx = px + 175 * u, rcy = py + 290 * u;
+  ring(ctx, rcx, rcy, 112 * u, 22 * u, cur.angle / 180, C.green);
+  text(ctx, `${Math.round(cur.angle)}°`, rcx, rcy - 6 * u, font(600, 66 * u), "#fff", "center", "middle");
+  text(ctx, `${ex.angleName} angle`, rcx, rcy + 48 * u, font(400, 26 * u), C.grey, "center", "middle");
+  // stats
+  const rep = curRep ? reps[curRep - 1] : null;
+  const repTime = rep && inSet ? Math.max(0, t - rep.tStart) : 0;
+  const extraKey = ex.extras.includes("armTorso") ? ["Arm–torso", Math.round(cur.armTorso), "°", C.purple]
+    : ex.extras.includes("bodyLine") ? ["Body line", Math.round(cur.bodyLine), "°", C.purple]
+    : ["Range", rep ? Math.round(rep.rom) : 0, "°", C.purple];
+  const stats = [
+    ["Speed", inSet ? cur.speed.toFixed(2) : "0.00", "m/s", C.blue], extraKey,
+    ["Lean", Math.round(cur.lean), "°", C.orange], ["Rep time", repTime.toFixed(1), "s", C.yellow],
+  ];
+  stats.forEach(([l, v, un, col], j) => {
+    const sx = px + 370 * u + (j % 2) * 330 * u, sy = py + 160 * u + Math.floor(j / 2) * 150 * u;
+    text(ctx, l, sx, sy + 26 * u, font(400, 30 * u), C.grey);
+    text(ctx, String(v), sx, sy + 104 * u, font(600, 72 * u), "#fff");
+    ctx.font = font(600, 72 * u); const vw = ctx.measureText(String(v)).width;
+    text(ctx, un, sx + vw + 8 * u, sy + 104 * u, font(500, 32 * u), col);
+  });
+  // live graph
+  const gx0 = px + 32 * u, gx1 = px + pw - 100 * u, gy0 = py + 470 * u, gy1 = py + ph - 32 * u;
+  for (const v of [180, 90, 0]) {
+    const yy = gy1 - ((gy1 - gy0) * v) / 180;
+    ctx.strokeStyle = "rgba(255,255,255,.12)"; ctx.lineWidth = Math.max(1, 2 * u); ctx.beginPath(); ctx.moveTo(gx0, yy); ctx.lineTo(gx1, yy); ctx.stroke();
+    text(ctx, `${v}°`, px + pw - 36 * u, yy, font(400, 22 * u), C.grey, "right", "middle");
+  }
+  const t0 = s[0].t, t1 = s[s.length - 1].t;
+  const X = (tt) => gx0 + ((gx1 - gx0) * (tt - t0)) / (t1 - t0 || 1), Y = (a) => gy1 - ((gy1 - gy0) * Math.max(0, Math.min(180, a))) / 180;
+  ctx.beginPath(); ctx.moveTo(X(s[0].t), gy1);
+  for (let j = 0; j <= i; j++) ctx.lineTo(X(s[j].t), Y(s[j].angle));
+  ctx.lineTo(X(s[i].t), gy1); ctx.closePath(); ctx.fillStyle = "rgba(52,211,89,.18)"; ctx.fill();
+  ctx.beginPath(); for (let j = 0; j <= i; j++) j ? ctx.lineTo(X(s[j].t), Y(s[j].angle)) : ctx.moveTo(X(s[j].t), Y(s[j].angle));
+  ctx.strokeStyle = C.green; ctx.lineWidth = Math.max(2, 5 * u); ctx.stroke();
+  ctx.fillStyle = "#fff"; ctx.strokeStyle = C.green; ctx.lineWidth = Math.max(2, 5 * u);
+  ctx.beginPath(); ctx.arc(X(s[i].t), Y(s[i].angle), 11 * u, 0, 7); ctx.fill(); ctx.stroke();
+}
+
+/** summary card drawn over a blurred copy of `bg` (a canvas or video) */
+export function drawSummary(ctx, bg, result, info) {
+  const W = ctx.canvas.width, H = ctx.canvas.height;
+  const u = Math.min(W / 1080, H / 1920) * (W > H ? 1.25 : 1);
+  ctx.save();
+  if (supportsFilter) ctx.filter = "blur(30px)";
+  ctx.drawImage(bg, 0, 0, W, H); ctx.filter = "none";
+  ctx.fillStyle = "rgba(0,0,0,.55)"; ctx.fillRect(0, 0, W, H); ctx.restore();
+  const pw = Math.min(W - 60 * u, 1020 * u), x0 = (W - pw) / 2, y0 = Math.max(40 * u, (H - 1760 * u) / 2), ph = Math.min(H - 2 * y0, 1760 * u);
+  glass(ctx, null, x0, y0, pw, ph, 56 * u, 0.9);
+  const s = result.summary, reps = result.reps, X = x0 + 40 * u, XR = x0 + pw - 40 * u;
+  text(ctx, "SUMMARY", X, y0 + 80 * u, font(500, 28 * u), C.grey);
+  text(ctx, info.title || result.meta.name, X, y0 + 160 * u, font(700, 66 * u), "#fff");
+  text(ctx, [info.loadText, `${s.reps} reps`, `${Math.round(s.setTime)}s set`, `score ${s.avgScore}/100`].filter(Boolean).join("  ·  "), X, y0 + 215 * u, font(400, 32 * u), C.grey);
+  const tiles = [["Reps", s.reps, "", C.green], ["Avg range", Math.round(s.avgRom), "°", C.green],
+    ["Peak speed", s.peakSpeed.toFixed(2), "m/s", C.blue], ["Time under tension", Math.round(s.tut), "s", C.yellow],
+    ["Avg lowering", s.avgEcc.toFixed(1), `s (goal ${result.meta.eccTarget})`, s.avgEcc >= result.meta.eccTarget * 0.8 ? C.green : C.red],
+    ["Speed loss, last rep", Math.round(s.lastSpeedLoss), "%", "#fff"]];
+  const tw = (pw - 80 * u - 20 * u) / 2, th = 128 * u;
+  tiles.forEach(([l, v, un, col], j) => {
+    const x = X + (j % 2) * (tw + 20 * u), y = y0 + 260 * u + Math.floor(j / 2) * (th + 16 * u);
+    ctx.fillStyle = "rgba(255,255,255,.07)"; ctx.beginPath(); ctx.roundRect(x, y, tw, th, 26 * u); ctx.fill();
+    text(ctx, l, x + 26 * u, y + 44 * u, font(400, 28 * u), C.grey);
+    text(ctx, String(v), x + 26 * u, y + 108 * u, font(600, 56 * u), col);
+    ctx.font = font(600, 56 * u); const vw = ctx.measureText(String(v)).width;
+    text(ctx, un, x + 32 * u + vw, y + 106 * u, font(500, 28 * u), col);
+  });
+  // ROM bars
+  const cy0 = y0 + 260 * u + 3 * (th + 16 * u);
+  ctx.fillStyle = "rgba(255,255,255,.07)"; ctx.beginPath(); ctx.roundRect(X, cy0, XR - X, 320 * u, 26 * u); ctx.fill();
+  text(ctx, "Range of motion", X + 26 * u, cy0 + 56 * u, font(600, 34 * u), "#fff");
+  text(ctx, "degrees per rep", XR - 26 * u, cy0 + 56 * u, font(400, 24 * u), C.grey, "right");
+  if (reps.length) {
+    const roms = reps.map((r) => r.rom), lo = Math.min(...roms) - 15, hi = Math.max(...roms) + 4, avg = roms.reduce((a, b) => a + b, 0) / roms.length;
+    const bx0 = X + 30 * u, bx1 = XR - 30 * u, by0 = cy0 + 96 * u, by1 = cy0 + 262 * u, bw = (bx1 - bx0) / roms.length;
+    const Y = (v) => by1 - ((by1 - by0) * (v - lo)) / (hi - lo);
+    ctx.setLineDash([9 * u, 9 * u]); ctx.strokeStyle = "rgba(255,255,255,.45)"; ctx.lineWidth = Math.max(1, 2 * u);
+    ctx.beginPath(); ctx.moveTo(bx0, Y(avg)); ctx.lineTo(bx1, Y(avg)); ctx.stroke(); ctx.setLineDash([]);
+    roms.forEach((v, j) => {
+      const x = bx0 + j * bw + bw * 0.15;
+      ctx.fillStyle = v >= avg - 1 ? C.green : C.orange; ctx.beginPath(); ctx.roundRect(x, Y(v), bw * 0.7, by1 - Y(v), 8 * u); ctx.fill();
+      text(ctx, String(Math.round(v)), x + bw * 0.35, Y(v) - 8 * u, font(400, 22 * u), C.grey, "center");
+      text(ctx, String(j + 1), x + bw * 0.35, by1 + 32 * u, font(400, 24 * u), C.grey, "center");
+    });
+  }
+  // coach notes
+  const ny = cy0 + 340 * u;
+  ctx.fillStyle = "rgba(255,255,255,.07)"; ctx.beginPath(); ctx.roundRect(X, ny, XR - X, y0 + ph - 40 * u - ny, 26 * u); ctx.fill();
+  text(ctx, "Coach notes", X + 26 * u, ny + 56 * u, font(600, 34 * u), "#fff");
+  let yy = ny + 100 * u;
+  const icon = { bad: ["!", C.orange], warn: ["!", C.orange], ok: ["✓", C.green], info: ["i", C.blue] };
+  for (const n of result.notes.slice(0, 5)) {
+    if (yy > y0 + ph - 140 * u) break;
+    const [ic, col] = icon[n.level] || icon.info;
+    ctx.fillStyle = col; ctx.beginPath(); ctx.arc(X + 48 * u, yy + 22 * u, 22 * u, 0, 7); ctx.fill();
+    text(ctx, ic, X + 48 * u, yy + 23 * u, font(700, 28 * u), "#fff", "center", "middle");
+    text(ctx, n.title, X + 90 * u, yy + 32 * u, font(600, 30 * u), "#fff");
+    ctx.font = font(400, 25 * u);
+    const words = n.body.split(" "); let line = "", lines = [];
+    for (const w of words) { if (ctx.measureText(line + " " + w).width > XR - X - 120 * u) { lines.push(line); line = w; } else line = (line + " " + w).trim(); }
+    lines.push(line); lines = lines.slice(0, 3);
+    lines.forEach((l, j) => text(ctx, l, X + 90 * u, yy + 70 * u + j * 32 * u, font(400, 25 * u), C.grey));
+    yy += 60 * u + 32 * u * lines.length + 14 * u;
+  }
+}
+
+/** Record the overlay video. Returns a Blob. */
+export async function exportVideo(video, result, info, { onProgress = () => {}, summarySeconds = 5 } = {}) {
+  const scale = Math.min(1, 1080 / Math.min(video.videoWidth, video.videoHeight));
+  const cv = document.createElement("canvas");
+  cv.width = Math.round(video.videoWidth * scale / 2) * 2; cv.height = Math.round(video.videoHeight * scale / 2) * 2;
+  const ctx = cv.getContext("2d");
+  const types = ["video/mp4;codecs=avc1", "video/mp4", "video/webm;codecs=vp9", "video/webm"];
+  const mimeType = types.find((t) => window.MediaRecorder && MediaRecorder.isTypeSupported(t));
+  if (!mimeType) throw new Error("This browser can't record video. Try Chrome, Edge or Safari.");
+  const stream = cv.captureStream(30);
+  const rec = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 8_000_000 });
+  const chunks = []; rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+  const stopped = new Promise((r) => (rec.onstop = r));
+  video.pause(); video.currentTime = Math.max(0, result.meta.setStart - 1.5);
+  await new Promise((r) => video.addEventListener("seeked", r, { once: true }));
+  const endT = Math.min(video.duration, result.meta.setEnd + 1.5);
+  drawFrame(ctx, video, result, video.currentTime, info);
+  rec.start(250);
+  video.muted = true; video.playbackRate = 1;
+  await video.play();
+  await new Promise((resolve) => {
+    const tick = () => {
+      drawFrame(ctx, video, result, video.currentTime, info);
+      onProgress(Math.min(0.95, (video.currentTime - result.meta.setStart + 1.5) / (endT - result.meta.setStart + 1.5) * 0.85));
+      if (video.currentTime >= endT || video.ended) { video.pause(); resolve(); return; }
+      video.requestVideoFrameCallback ? video.requestVideoFrameCallback(tick) : requestAnimationFrame(tick);
+    };
+    tick();
+  });
+  const snap = document.createElement("canvas"); snap.width = cv.width; snap.height = cv.height;
+  snap.getContext("2d").drawImage(video, 0, 0, cv.width, cv.height);
+  const t0 = performance.now();
+  await new Promise((resolve) => {
+    const loop = () => {
+      drawSummary(ctx, snap, result, info);
+      const el = (performance.now() - t0) / 1000;
+      onProgress(0.85 + 0.15 * Math.min(1, el / summarySeconds));
+      if (el >= summarySeconds) resolve(); else requestAnimationFrame(loop);
+    };
+    loop();
+  });
+  rec.stop(); await stopped;
+  return new Blob(chunks, { type: mimeType.split(";")[0] });
+}

@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>LiftLens · workout video analysis</title>
+  <meta name="description" content="Upload a lifting video and get rep-by-rep range of motion, tempo, time under tension, speed and coaching notes. Runs entirely on your device.">
+  <meta name="theme-color" content="#0d0d10">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='26' fill='none' stroke='%2334d359' stroke-width='8' stroke-dasharray='120 200' transform='rotate(-90 32 32)'/%3E%3Ccircle cx='32' cy='32' r='8' fill='%23fff'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <header class="top">
+    <div class="brand"><span class="logo"></span>LiftLens</div>
+    <nav class="tabs" role="tablist">
+      <button class="tab on" data-view="analyze" role="tab" aria-selected="true">Analyze</button>
+      <button class="tab" data-view="history" role="tab" aria-selected="false">History</button>
+    </nav>
+  </header>
+
+  <main>
+    <!-- ================= ANALYZE ================= -->
+    <section id="view-analyze" class="view">
+      <div class="card" id="setup">
+        <h1>Analyze a set</h1>
+        <p class="muted">Upload a video of one set. LiftLens tracks your joints, counts reps and measures range, tempo, time under tension and speed. <b>Your video never leaves this device.</b></p>
+
+        <label class="drop" id="drop">
+          <input type="file" id="file" accept="video/*" hidden>
+          <span class="drop-icon">＋</span>
+          <span id="drop-text">Choose or drop a workout video</span>
+          <span class="muted small">MP4 / MOV · one set · side view works best</span>
+        </label>
+
+        <div class="grid-form">
+          <label>Exercise
+            <select id="exercise"></select>
+          </label>
+          <label>Load
+            <div class="row"><input id="load" type="number" min="0" step="0.5" placeholder="0"><select id="unit"><option>lb</option><option>kg</option></select></div>
+          </label>
+          <label>Lowering target (s)
+            <input id="ecc" type="number" min="0.5" max="8" step="0.5" value="2.5">
+          </label>
+          <label>Date
+            <input id="date" type="date">
+          </label>
+        </div>
+        <details class="tips">
+          <summary>Filming tips for accurate numbers</summary>
+          <ul>
+            <li>Camera <b>side-on</b>, at hip height, 2–3 m away, on a tripod or propped up.</li>
+            <li>Whole body in frame for the full set. Good light; avoid baggy sleeves hiding elbows/knees.</li>
+            <li>1080p at 30 fps is plenty. Trim the video to the set if you can.</li>
+          </ul>
+        </details>
+        <button class="btn primary" id="go" disabled>Analyze video</button>
+      </div>
+
+      <div class="card" id="progress" hidden>
+        <div class="row between"><b id="prog-title">Tracking your joints…</b><button class="btn ghost small" id="cancel">Cancel</button></div>
+        <div class="bar"><i id="prog-bar"></i></div>
+        <p class="muted small" id="prog-text">Starting…</p>
+      </div>
+
+      <div id="results" hidden>
+        <div class="card player-card">
+          <div class="player">
+            <canvas id="canvas"></canvas>
+            <video id="video" playsinline muted preload="auto"></video>
+          </div>
+          <div class="controls">
+            <button class="btn icon" id="play" aria-label="Play">▶</button>
+            <input type="range" id="scrub" min="0" max="1000" value="0" aria-label="Seek">
+            <select id="rate" aria-label="Playback speed"><option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="1" selected>1×</option></select>
+            <label class="toggle"><input type="checkbox" id="overlay" checked> Overlay</label>
+          </div>
+          <div class="row wrap gap">
+            <button class="btn" id="export">⬇ Download analysis video</button>
+            <span class="muted small" id="export-status"></span>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="hero">
+            <div class="score-ring" id="score-ring"><svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="52" class="trk"/><circle cx="60" cy="60" r="52" class="val" id="score-arc"/></svg><div><b id="score">–</b><span>/100</span></div></div>
+            <div>
+              <div class="eyebrow" id="res-eyebrow"></div>
+              <h2 id="res-title"></h2>
+              <p class="muted" id="res-sub"></p>
+            </div>
+          </div>
+          <div class="kpis" id="kpis"></div>
+        </div>
+
+        <div class="card">
+          <h3>Coach notes</h3>
+          <ul class="notes" id="notes"></ul>
+        </div>
+
+        <div class="grid2">
+          <div class="card"><h3 id="tl-title">Joint angle through the set</h3><p class="muted small">Shading: <i class="sw" style="background:#409fff"></i>lowering <i class="sw" style="background:#ffcc00"></i>turnaround <i class="sw" style="background:#34d359"></i>lifting. Tap the chart to jump the video there.</p><div class="chart" id="ch-timeline"></div></div>
+          <div class="card"><h3>Tempo per rep</h3><p class="muted small"><i class="sw" style="background:#409fff"></i>lowering <i class="sw" style="background:#ffcc00"></i>turnaround <i class="sw" style="background:#34d359"></i>lifting, in seconds.</p><div class="chart" id="ch-tempo"></div></div>
+          <div class="card"><h3>Range of motion per rep</h3><p class="muted small">Each bar spans the closed to open joint angle. Orange = below your average.</p><div class="chart" id="ch-rom"></div></div>
+          <div class="card"><h3>Lifting speed per rep</h3><p class="muted small">Average speed while lifting, m/s. Red = 30%+ slower than your best early rep (close to failure).</p><div class="chart" id="ch-speed"></div></div>
+        </div>
+
+        <div class="card">
+          <h3>Rep by rep</h3>
+          <div class="tablewrap"><table id="rep-table"></table></div>
+          <p class="muted small">Checks, in order: lowering time, closed end, open end, control, full range. <span class="dot ok"></span>good <span class="dot warn"></span>needs work <span class="dot bad"></span>off target. Each rep scores out of 100: lowering time 25, closed end 25, open end 20, control 15, full range 15.</p>
+        </div>
+
+        <div class="card">
+          <h3>Fix the set boundaries</h3>
+          <p class="muted small">If a rep was counted while you got on or off the equipment, trim to just the working set and re-run. No re-tracking needed.</p>
+          <div class="row wrap gap">
+            <label class="inline">Start (s) <input id="trim-start" type="number" step="0.1" min="0"></label>
+            <label class="inline">End (s) <input id="trim-end" type="number" step="0.1" min="0"></label>
+            <button class="btn" id="reanalyze">Re-analyze</button>
+          </div>
+        </div>
+
+        <div class="card row wrap gap">
+          <button class="btn primary" id="save">Save to history</button>
+          <button class="btn" id="dl-csv">Download reps (CSV)</button>
+          <button class="btn ghost" id="new">Analyze another video</button>
+          <span class="muted small" id="save-status"></span>
+        </div>
+
+        <details class="card method">
+          <summary>How it's measured</summary>
+          <p>Pose tracking uses Google's MediaPipe Pose Landmarker running in your browser on every frame (30 per second). The joint angle that defines the exercise is measured in 3D from the model's body landmarks, smoothed over about a quarter second. Reps are found from the low points of that angle. A phase boundary is where the joint enters or leaves the last 7% of that rep's range. Speeds use the model's estimate of your limb length as a ruler, so treat them as estimates.</p>
+          <p>Expect angles to be within roughly 5–10°. That's accurate enough to compare your reps and sessions, but not lab-grade. A side-on camera gives the best results.</p>
+        </details>
+      </div>
+    </section>
+
+    <!-- ================= HISTORY ================= -->
+    <section id="view-history" class="view" hidden>
+      <div class="card">
+        <h1>Progress</h1>
+        <p class="muted">Sessions you save are stored in this browser only. Use Export to back them up or move them to another device.</p>
+        <div class="row wrap gap">
+          <label class="inline">Exercise <select id="h-exercise"></select></label>
+          <label class="inline">Metric <select id="h-metric">
+            <option value="avgScore">Form score</option>
+            <option value="load">Load</option>
+            <option value="reps">Reps</option>
+            <option value="volume">Volume (load × reps)</option>
+            <option value="avgRom">Avg range of motion</option>
+            <option value="avgEcc">Avg lowering time</option>
+            <option value="tut">Time under tension</option>
+            <option value="peakSpeed">Peak speed</option>
+          </select></label>
+        </div>
+        <div class="chart" id="ch-progress"></div>
+        <p class="muted small" id="h-empty">No saved sessions yet. Analyze a video and press “Save to history”.</p>
+      </div>
+      <div class="card">
+        <h3>Sessions</h3>
+        <div class="tablewrap"><table id="h-table"></table></div>
+        <div class="row wrap gap">
+          <button class="btn" id="h-export">Export backup (JSON)</button>
+          <label class="btn">Import backup<input type="file" id="h-import" accept="application/json" hidden></label>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="foot muted small">LiftLens runs entirely in your browser. Videos are never uploaded. Not medical advice; stop if anything hurts.</footer>
+  <script type="module" src="app.js"></script>
+</body>
+</html>
