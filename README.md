@@ -12,12 +12,14 @@ Upload a video of one set and get a rep-by-rep breakdown of your lift: range of 
 4. **Download analysis video** to save the overlay version, and **Save to history** to track progress across sessions.
 
 ### Filming tips
-- Film side-on, at hip height, 2–3 m away, with the phone propped up or on a tripod.
+- Film side-on, at hip height, 2–3 m away, with the phone propped up or on a tripod. This gives the most accurate depth and lockout.
+- Filming facing the camera also works: the app detects it automatically. Rep count and tempo stay exact, depth and lockout are judged more loosely, and squats and deadlifts get a knees-over-toes check.
+- Setup moves (walking in, picking up or putting down the weight) are ignored automatically. If one slips through, trim the set in the app.
 - Keep your whole body in frame for the whole set, in good light.
 - One set per video. 1080p at 30 fps is plenty.
 
 ## Supported exercises
-Dips, push-ups, bench press, shoulder press, skull crushers, pull-ups/chin-ups, rows/lat pulldown, biceps curls, squats, deadlifts, leg curls, Nordic curls, calf raises, and **box jumps**.
+Dips, push-ups, bench press, shoulder press, skull crushers, pull-ups/chin-ups, rows/lat pulldown, biceps curls, squats, dumbbell sumo squats, deadlifts, leg curls, Nordic curls, calf raises, and **box jumps**.
 
 **Box jumps** get their own analysis: jump count, dip depth, takeoff speed, hip rise, estimated box height, air time, landing softness, how quickly you stick the landing, and (when filmed from the front or behind) whether your knees cave in.
 

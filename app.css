@@ -108,3 +108,5 @@ td .del { background: none; border: 0; color: var(--muted); cursor: pointer; fon
 }
 .err { background: rgba(255,80,70,.12); border: 1px solid rgba(255,80,70,.4); color: #ffb4ae; border-radius: 12px; padding: 10px 12px; font-size: 14px; margin: 0 0 12px; }
 a { color: var(--green); }
+.track-view { display: flex; justify-content: center; margin: 10px 0 4px; }
+.track-preview { max-width: 100%; max-height: 38vh; border-radius: 12px; background: #000; }

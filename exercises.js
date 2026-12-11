@@ -63,6 +63,12 @@ export const EXERCISES = {
     extras: ["lean"], muscles: "Quads, glutes, adductors",
     closedLabel: "Depth", openLabel: "Lockout",
   },
+  sumosquats: {
+    name: "Dumbbell sumo squats", joints: ["hip", "knee", "ankle"], angleName: "Knee", type: "push",
+    closed: 90, open: 160, track: "wrist", ruler: ["hip", "knee"],
+    extras: ["lean"], muscles: "Glutes, adductors (inner thighs), quads",
+    closedLabel: "Depth", openLabel: "Lockout",
+  },
   deadlifts: {
     name: "Deadlifts", joints: ["shoulder", "hip", "knee"], angleName: "Hip", type: "push",
     closed: 100, open: 165, track: "wrist", ruler: ["hip", "knee"],

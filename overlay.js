@@ -1,10 +1,22 @@
 // Draws the analysis overlay (skeleton, angle arc, header, glass stats panel, live graph)
 // on a canvas over the video, and the end-of-set summary card. Also exports the result as a video.
-import { EXERCISES } from "./exercises.js?v=5";
+import { EXERCISES } from "./exercises.js?v=6";
 
 const C = { green: "#34d359", blue: "#409fff", yellow: "#ffcc00", purple: "#bf78ff", orange: "#ff9f0a", red: "#ff5046", grey: "#a0a0a8", white: "#fff" };
 const FONT = "Inter, ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
 const supportsFilter = (() => { try { const c = document.createElement("canvas").getContext("2d"); return "filter" in c; } catch { return false; } })();
+
+// Canvas layout: the video on top, the stats panel in its own strip underneath, so it never covers the body.
+export function layoutFor(vw, vh) {
+  const u = Math.min(vw / 1080, vh / 1920) * (vw > vh ? 1.25 : 1);
+  const panel = Math.round(660 * u);
+  return { u, vh, panel, h: vh + panel };
+}
+export function canvasSize(videoW, videoH, maxShort = 1080) {
+  const scale = Math.min(1, maxShort / Math.min(videoW, videoH));
+  const w = Math.round((videoW * scale) / 2) * 2, vh = Math.round((videoH * scale) / 2) * 2;
+  return { w, h: Math.round(layoutFor(w, vh).h / 2) * 2, vh };
+}
 
 function idxAt(series, t) {
   let lo = 0, hi = series.length - 1;
@@ -24,7 +36,7 @@ function glass(ctx, src, x, y, w, h, r, alpha = 0.78) {
   ctx.beginPath(); ctx.roundRect(x, y, w, h, r); ctx.clip();
   if (supportsFilter && src) {
     ctx.filter = `blur(${Math.round(h * 0.05 + 8)}px)`;
-    ctx.drawImage(src, 0, 0, ctx.canvas.width, ctx.canvas.height);
+    ctx.drawImage(src, 0, 0, ctx.canvas.width, ctx.__vh || ctx.canvas.height);
     ctx.filter = "none";
   }
   ctx.fillStyle = `rgba(18,18,20,${supportsFilter ? alpha : Math.min(0.9, alpha + 0.1)})`;
@@ -45,7 +57,9 @@ function ring(ctx, cx, cy, r, th, frac, color) {
 
 /** draw one frame. video: HTMLVideoElement (already at time t), result: analysis output, meta extras */
 export function drawFrame(ctx, video, result, t, info) {
-  const W = ctx.canvas.width, H = ctx.canvas.height;
+  const W = ctx.canvas.width, H = Math.round(W * result.meta.height / result.meta.width);   // H = video area
+  ctx.__vh = H;
+  ctx.fillStyle = "#0d0d10"; ctx.fillRect(0, H, W, ctx.canvas.height - H);
   ctx.drawImage(video, 0, 0, W, H);
   const k = W / result.meta.width;                    // analysis px -> canvas px
   const u = Math.min(W / 1080, H / 1920) * (W > H ? 1.25 : 1);   // layout unit
@@ -104,7 +118,7 @@ export function drawFrame(ctx, video, result, t, info) {
     const label = cur.speed.toFixed(2);
     ctx.font = font(600, 44 * u); const tw = ctx.measureText(label).width; ctx.font = font(500, 30 * u); const uw = ctx.measureText("m/s").width;
     const w = 70 * u + tw + 12 * u + uw + 26 * u, h = 76 * u;
-    const x = Math.min(W - w - 20 * u, Math.max(20 * u, tp[0] + 50 * u)), y = Math.min(H * 0.6, Math.max(200 * u, tp[1] - 130 * u));
+    const x = Math.min(W - w - 20 * u, Math.max(20 * u, tp[0] + 50 * u)), y = Math.min(H - h - 20 * u, Math.max(200 * u, tp[1] - 130 * u));
     glass(ctx, video, x, y, w, h, h / 2, 0.7);
     ctx.fillStyle = col; ctx.beginPath(); ctx.arc(x + 38 * u, y + h / 2, 26 * u, 0, 7); ctx.fill();
     ctx.fillStyle = "#fff"; ctx.beginPath(); const cx = x + 38 * u, cy = y + h / 2, a = 12 * u;
@@ -132,8 +146,8 @@ export function drawFrame(ctx, video, result, t, info) {
   text(ctx, lab, 56 * u + bw / 2, hy + hh + 83 * u, font(600, 50 * u), "#fff", "center", "middle");
 
   // ---- panel ----
-  const pw = Math.min(W - 60 * u, 1020 * u), ph = 600 * u, px = 30 * u, py = H - ph - 30 * u;
-  glass(ctx, video, px, py, pw, ph, 56 * u);
+  const pw = Math.min(W - 60 * u, 1020 * u), ph = 600 * u, px = (W - pw) / 2, py = H + 30 * u;
+  glass(ctx, null, px, py, pw, ph, 56 * u, 0.6);
   const tabs = tabsFor(result.meta.type);
   const tx0 = px + 32 * u, tw = (pw - 64 * u) / 4;
   ctx.fillStyle = "rgba(255,255,255,.08)"; ctx.beginPath(); ctx.roundRect(tx0, py + 30 * u, pw - 64 * u, 82 * u, 28 * u); ctx.fill();
@@ -156,6 +170,7 @@ export function drawFrame(ctx, video, result, t, info) {
   const repTime = rep && inSet ? Math.max(0, t - rep.tStart) : 0;
   const extraKey = ex.extras.includes("armTorso") ? ["Arm–torso", Math.round(cur.armTorso), "°", C.purple]
     : ex.extras.includes("bodyLine") ? ["Body line", Math.round(cur.bodyLine), "°", C.purple]
+    : result.meta.view === "front" ? ["Depth", rep ? Math.round(rep.closedAngle) : 0, "°", C.purple]
     : ["Range", rep ? Math.round(rep.rom) : 0, "°", C.purple];
   const stats = jump ? [
     ["Speed", inSet ? cur.speed.toFixed(2) : "0.00", "m/s", C.blue], ["Hip height", Math.round(cur.hipCm), "cm", C.purple],
@@ -164,7 +179,10 @@ export function drawFrame(ctx, video, result, t, info) {
     ["Jump time", repTime.toFixed(1), "s", C.yellow],
   ] : [
     ["Speed", inSet ? cur.speed.toFixed(2) : "0.00", "m/s", C.blue], extraKey,
-    ["Lean", Math.round(cur.lean), "°", C.orange], ["Rep time", repTime.toFixed(1), "s", C.yellow],
+    result.meta.kneeTrack ? ["Knee width", Math.round((cur.kneeRatio || 0) * 100), "%", (cur.kneeRatio || 0) < 0.9 ? C.orange : C.green]
+      : result.meta.view === "front" ? ["Range", rep ? Math.round(rep.rom) : 0, "°", C.orange]
+      : ["Lean", Math.round(cur.lean), "°", C.orange],
+    ["Rep time", repTime.toFixed(1), "s", C.yellow],
   ];
   stats.forEach(([l, v, un, col], j) => {
     const sx = px + 370 * u + (j % 2) * 330 * u, sy = py + 160 * u + Math.floor(j / 2) * 150 * u;
@@ -196,6 +214,7 @@ export function drawFrame(ctx, video, result, t, info) {
 
 /** summary card drawn over a blurred copy of `bg` (a canvas or video) */
 export function drawSummary(ctx, bg, result, info) {
+  ctx.__vh = 0;
   const W = ctx.canvas.width, H = ctx.canvas.height;
   const u = Math.min(W / 1080, H / 1920) * (W > H ? 1.25 : 1);
   ctx.save();
@@ -270,7 +289,8 @@ export function drawSummary(ctx, bg, result, info) {
 export async function exportVideo(video, result, info, { onProgress = () => {}, summarySeconds = 5 } = {}) {
   const scale = Math.min(1, 1080 / Math.min(video.videoWidth, video.videoHeight));
   const cv = document.createElement("canvas");
-  cv.width = Math.round(video.videoWidth * scale / 2) * 2; cv.height = Math.round(video.videoHeight * scale / 2) * 2;
+  const sz = canvasSize(video.videoWidth, video.videoHeight);
+  cv.width = sz.w; cv.height = sz.h;
   const ctx = cv.getContext("2d");
   const types = ["video/mp4;codecs=avc1", "video/mp4", "video/webm;codecs=vp9", "video/webm"];
   const mimeType = types.find((t) => window.MediaRecorder && MediaRecorder.isTypeSupported(t));

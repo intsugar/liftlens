@@ -7,7 +7,7 @@
   <meta name="description" content="Upload a lifting video and get rep-by-rep range of motion, tempo, time under tension, speed and coaching notes. Runs entirely on your device.">
   <meta name="theme-color" content="#0d0d10">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='26' fill='none' stroke='%2334d359' stroke-width='8' stroke-dasharray='120 200' transform='rotate(-90 32 32)'/%3E%3Ccircle cx='32' cy='32' r='8' fill='%23fff'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="app.css?v=5">
+  <link rel="stylesheet" href="app.css?v=6">
 </head>
 <body>
   <header class="top">
@@ -49,7 +49,8 @@
         <details class="tips">
           <summary>Filming tips for accurate numbers</summary>
           <ul>
-            <li>Camera <b>side-on</b>, at hip height, 2–3 m away, on a tripod or propped up.</li>
+            <li>Camera <b>side-on</b>, at hip height, 2–3 m away, on a tripod or propped up. This gives the most accurate depth and lockout.</li>
+            <li><b>Facing the camera also works.</b> Rep count and tempo stay exact, depth and lockout are estimated more loosely, and for squats and deadlifts the app also checks that your knees track out over your toes.</li>
             <li>Whole body in frame for the full set. Good light; avoid baggy sleeves hiding elbows/knees.</li>
             <li>1080p at 30 fps is plenty. Trim the video to the set if you can.</li>
             <li><b>Box jumps:</b> keep your feet and the box in frame. Film from the front or behind to check whether your knees cave in, or from the side for depth and timing.</li>
@@ -62,6 +63,7 @@
       <div class="card" id="progress" hidden>
         <div class="row between"><b id="prog-title">Tracking your joints…</b><button class="btn ghost small" id="cancel">Cancel</button></div>
         <div class="bar"><i id="prog-bar"></i></div>
+        <div id="track-view" class="track-view"></div>
         <p class="muted small" id="prog-text">Starting…</p>
       </div>
 
@@ -173,6 +175,6 @@
   </main>
 
   <footer class="foot muted small">LiftLens runs entirely in your browser. Videos are never uploaded. Google MediaPipe, which does the pose tracking, sends Google anonymous usage and performance metrics (<a href="https://policies.google.com/privacy" target="_blank" rel="noopener">privacy policy</a>). Not medical advice; stop if anything hurts.</footer>
-  <script type="module" src="app.js?v=5"></script>
+  <script type="module" src="app.js?v=6"></script>
 </body>
 </html>

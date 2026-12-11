@@ -1,7 +1,7 @@
 // Box-jump analysis: finds each jump onto the box and measures the dip, takeoff, air time,
 // landing and (when filmed from the front or behind) whether the knees cave in.
-import { LM } from "./exercises.js?v=5";
-import { angleAt, interp, savgol } from "./analysis.js?v=5";
+import { LM } from "./exercises.js?v=6";
+import { angleAt, interp, savgol, cameraView } from "./analysis.js?v=6";
 
 const MIN_VIS = 0.4;
 const mean = (xs) => { const v = xs.filter(Number.isFinite); return v.length ? v.reduce((s, x) => s + x, 0) / v.length : NaN; };
@@ -34,7 +34,7 @@ export function analyzeJumps(frames, opts) {
   // which way the camera faces: front/behind shows shoulder width, side view hides it
   const shW = median(t.map((_, i) => Math.abs(P.left_shoulder[i][0] - P.right_shoulder[i][0])));
   const torso = median(t.map((_, i) => Math.abs(mid("shoulder", i)[1] - mid("hip", i)[1])));
-  const view = shW / torso > 0.4 ? "frontal" : "side";
+  const view = cameraView(frames, W, H) === "front" ? "frontal" : "side";
 
   // metres per pixel from the 3D thigh+shin length
   const legPx = median(t.map((_, i) => (dist(P.left_hip[i], P.left_knee[i]) + dist(P.left_knee[i], P.left_ankle[i]) + dist(P.right_hip[i], P.right_knee[i]) + dist(P.right_knee[i], P.right_ankle[i])) / 2));

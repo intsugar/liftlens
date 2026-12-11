@@ -1,10 +1,11 @@
 // Turns per-frame pose landmarks into reps, phases, angles, speeds, scores and coach notes.
 // Pure functions: no DOM. Works in the browser and in Node (for testing).
-import { EXERCISES, LM } from "./exercises.js?v=5";
+import { EXERCISES, LM } from "./exercises.js?v=6";
 
 const BAND = 0.07;      // within 7% of a rep's range counts as "at the end" of that range
 const MIN_VIS = 0.45;   // landmark visibility below this is treated as missing
-const DEPTH_PAIR = { dips: ["shoulder", "elbow"], squats: ["hip", "knee"] };
+const DEPTH_PAIR = { dips: ["shoulder", "elbow"], squats: ["hip", "knee"], sumosquats: ["hip", "knee"] };
+const KNEE_EX = new Set(["squats", "sumosquats", "deadlifts"]);
 
 // ---------- math helpers ----------
 const sub = (a, b) => a.map((v, i) => v - b[i]);
@@ -76,6 +77,20 @@ export function findMinima(a, prominence, distance, lo = 0, hi = a.length - 1) {
 
 const argmax = (a, lo, hi) => { let b = lo; for (let i = lo; i <= hi; i++) if (a[i] > a[b]) b = i; return b; };
 
+// Which way the camera faces the body, from the 3D shoulder and hip lines:
+// ~0° = straight-on front/back, ~90° = side, in between = angled (treated like side).
+export function cameraView(frames, W, H) {
+  const ang = [], ratio = [];
+  for (const f of frames) {
+    if (!f.lm || !f.wlm) continue;
+    const L = f.wlm, dx = Math.abs(L[11][0] - L[12][0]) + Math.abs(L[23][0] - L[24][0]), dz = Math.abs(L[11][2] - L[12][2]) + Math.abs(L[23][2] - L[24][2]);
+    ang.push((Math.atan2(dz, dx) * 180) / Math.PI);
+    const sw = Math.abs(f.lm[11][0] - f.lm[12][0]) * W, th = Math.abs((f.lm[11][1] + f.lm[12][1]) / 2 - (f.lm[23][1] + f.lm[24][1]) / 2) * H;
+    ratio.push(sw / Math.max(1, th));
+  }
+  return median(ang) < 25 && median(ratio) > 0.45 ? "front" : "side";
+}
+
 // ---------- main ----------
 /**
  * frames: [{t, lm: [[x,y,z,vis]x33] | null, wlm: [[x,y,z]x33] | null}]  (lm normalized 0..1)
@@ -113,14 +128,46 @@ export function analyze(frames, opts) {
   }
   const m = Math.max(1, Math.round((fps * 0.27 - 1) / 2));  // ~0.27 s smoothing window
   const sm = (xs) => savgol(interp(xs), m);
-  const P = mode === "3d" ? P3 : P2;
+  // both sides, for camera-angle detection and knee tracking
+  const both = (name, world) => ["left", "right"].map((sd) => {
+    const idx = LM[sd][name];
+    const ok = (f) => f.lm && f.lm[idx][3] >= MIN_VIS && (!world || f.wlm);
+    const cols = world ? [0, 1, 2] : [0, 1];
+    const ser = cols.map((c) => interp(frames.map((f) => (ok(f) ? (world ? f.wlm[idx][c] : f.lm[idx][c] * (c ? H : W)) : NaN))));
+    return t.map((_, i) => cols.map((c) => ser[c][i]));
+  });
+  const view = cameraView(frames, W, H);
   const [ja, jb, jc] = ex.joints;
-  const angle = sm(t.map((_, i) => angleAt(P[ja][i], P[jb][i], P[jc][i])));
+  let angle;
+  if (view === "front") {
+    // From the front the 3D model under-reads straight joints and the 2D view over-reads bent ones
+    // (the limb points at the camera). Their average is the closest estimate; average both sides too.
+    const sides = ["left", "right"].map((sd) => {
+      const [a2, b2, c2] = ex.joints.map((j) => both(j)[sd === "left" ? 0 : 1]);
+      const [a3, b3, c3] = ex.joints.map((j) => both(j, true)[sd === "left" ? 0 : 1]);
+      return t.map((_, i) => (angleAt(a2[i], b2[i], c2[i]) + angleAt(a3[i], b3[i], c3[i])) / 2);
+    });
+    angle = sm(t.map((_, i) => mean([sides[0][i], sides[1][i]])));
+  } else {
+    const P = mode === "3d" ? P3 : P2;
+    angle = sm(t.map((_, i) => angleAt(P[ja][i], P[jb][i], P[jc][i])));
+  }
+  const P = mode === "3d" ? P3 : P2;
+  // knee tracking (front view): knee width relative to ankle width
+  const kneeTrack = view === "front" && KNEE_EX.has(opts.exercise);
+  let kneeRatio = null, kneeAsym = null;
+  if (kneeTrack) {
+    const [kL, kR] = both("knee"), [aL, aR] = both("ankle");
+    kneeRatio = sm(t.map((_, i) => Math.abs(kL[i][0] - kR[i][0]) / Math.max(1, Math.abs(aL[i][0] - aR[i][0]))));
+    const [hL3, hR3] = both("hip", true), [kL3, kR3] = both("knee", true), [aL3, aR3] = both("ankle", true);
+    kneeAsym = sm(t.map((_, i) => Math.abs(angleAt(hL3[i], kL3[i], aL3[i]) - angleAt(hR3[i], kR3[i], aR3[i]))));
+  }
   const conf = t.map((_, i) => Math.min(...ex.joints.map((j) => VIS[j][i])));
 
   // extras
   const armTorso = sm(t.map((_, i) => angleAt(P.elbow[i], P.shoulder[i], P.hip[i])));
-  const lean = sm(t.map((_, i) => { const d = sub(P2.shoulder[i], P2.hip[i]); return (Math.atan2(Math.abs(d[0]), -d[1]) * 180) / Math.PI; }));
+  const leanRaw = sm(t.map((_, i) => { const d = sub(P2.shoulder[i], P2.hip[i]); return (Math.atan2(Math.abs(d[0]), -d[1]) * 180) / Math.PI; }));
+  const lean = view === "front" ? leanRaw.map(() => NaN) : leanRaw;   // forward lean is invisible from the front
   const bodyLine = sm(t.map((_, i) => angleAt(P.shoulder[i], P.hip[i], P.ankle[i])));
 
   // pixel -> metre scale from a body segment whose real length comes from the 3D landmarks
@@ -177,9 +224,6 @@ export function analyze(frames, opts) {
     let path = 0, peak = 0;
     for (let i = cA + 1; i <= cB; i++) path += Math.hypot(tx[i] - tx[i - 1], ty[i] - ty[i - 1]) * mPerPx;
     for (let i = cA; i <= cB; i++) peak = Math.max(peak, speed[i]);
-    for (let i = cs; i < ce; i++) phase[i] = push ? "eccentric" : "concentric";
-    for (let i = ce; i < os; i++) phase[i] = "closed";
-    for (let i = os; i < oe; i++) phase[i] = push ? "concentric" : "eccentric";
     let armMax = -Infinity; for (let i = cs; i <= oe; i++) armMax = Math.max(armMax, armTorso[i]);
     let lineMin = Infinity; for (let i = cs; i <= oe; i++) lineMin = Math.min(lineMin, bodyLine[i]);
     return {
@@ -190,9 +234,32 @@ export function analyze(frames, opts) {
       armTorso: r1(armMax), lean: r1(lean[b]), bodyLine: r1(lineMin),
       depthCm: depthCm ? r1(depthCm[b]) : null,
       conf: r2(mean(conf.slice(cs, oe + 1))),
+      kneeRatio: kneeRatio ? r2(Math.min(...kneeRatio.slice(Math.max(cs, ce - Math.round(fps * 0.3)), Math.min(oe, os + Math.round(fps * 0.3)) + 1))) : null,
+      asym: kneeAsym ? r1(kneeAsym[b]) : null,
       _i: { cs, ce, os, oe, b },
     };
   });
+  // Keep only the working set. Setup moves (walking in, bending to pick up or put down the weight)
+  // break the steady rhythm of the set and/or have an odd range or tempo.
+  if (out.length >= 4 && !(Number.isFinite(opts.start) || Number.isFinite(opts.end))) {
+    const medR = median(out.map((r) => r.rom)), medE = median(out.map((r) => r.ecc)), medC = median(out.map((r) => r.con));
+    const typical = (r) => r.rom >= 0.8 * medR && r.rom <= 1.35 * medR && r.ecc <= Math.max(3 * medE, medE + 1.5) && r.con <= Math.max(3 * medC, medC + 1.5);
+    const periods = out.slice(1).map((r, k) => t[r._i.b] - t[out[k]._i.b]);
+    const P = median(periods);
+    const chains = [[out[0]]];
+    out.slice(1).forEach((r, k) => (periods[k] < 0.55 * P || periods[k] > 1.8 * P ? chains.push([r]) : chains[chains.length - 1].push(r)));
+    let best = chains.reduce((a, b) => (b.length > a.length || (b.length === a.length && b.filter(typical).length > a.filter(typical).length) ? b : a));
+    while (best.length > 2 && !typical(best[0])) best = best.slice(1);
+    while (best.length > 2 && !typical(best[best.length - 1])) best = best.slice(0, -1);
+    if (best.length >= 2) out.splice(0, out.length, ...best);
+  }
+  out.forEach((r, k) => (r.rep = k + 1));
+  for (const r of out) {
+    const { cs, ce, os, oe } = r._i, push = ex.type === "push";
+    for (let i = cs; i < ce; i++) phase[i] = push ? "eccentric" : "concentric";
+    for (let i = ce; i < os; i++) phase[i] = "closed";
+    for (let i = os; i < oe; i++) phase[i] = push ? "concentric" : "eccentric";
+  }
   out.forEach((r, k) => { r.restAfter = k + 1 < out.length ? r2(t[out[k + 1]._i.cs] - t[r._i.oe]) : null; });
   const best = Math.max(...out.slice(0, 3).map((r) => r.conSpeed), 0);
   const bestRom = Math.max(...out.map((r) => r.rom), 0);
@@ -204,8 +271,9 @@ export function analyze(frames, opts) {
   for (const r of out) {
     const push = ex.type === "push";
     const eccFrac = Math.min(1, r.ecc / eccTarget);
-    const closedOk = r.closedAngle <= ex.closed + 5, closedWarn = r.closedAngle <= ex.closed + 15;
-    const openOk = r.openAngle >= ex.open, openWarn = r.openAngle >= ex.open - 15;
+    const slack = view === "front" ? 10 : 0;     // angles are rougher from the front, so judge them more loosely
+    const closedOk = r.closedAngle <= ex.closed + 5 + slack, closedWarn = r.closedAngle <= ex.closed + 15 + slack;
+    const openOk = r.openAngle >= ex.open - slack, openWarn = r.openAngle >= ex.open - 15 - slack;
     const ctrl = push ? r.hitch < 10 : r.hold >= 0.3;
     const romOk = r.rom >= 0.9 * medRomAll;
     r.checks = [
@@ -217,6 +285,15 @@ export function analyze(frames, opts) {
         : { key: "ctrl", label: "Squeeze hold", value: `${r.hold.toFixed(1)} s`, status: ctrl ? "ok" : "warn", pts: ctrl ? 15 : 7, max: 15 },
       { key: "rom", label: "Full range kept", value: `${Math.round(r.rom)}°`, status: romOk ? "ok" : "warn", pts: romOk ? 15 : 7, max: 15 },
     ];
+    if (kneeTrack && r.kneeRatio != null) {
+      // front view: add knee tracking (20 pts) and make room by weighting depth/lockout/range less
+      const okR = opts.exercise === "sumosquats" ? 0.95 : 0.85;
+      const kr = r.kneeRatio;
+      const st = kr >= okR ? "ok" : kr >= okR - 0.15 ? "warn" : "bad";
+      const scale = { closed: 20 / 25, open: 10 / 20, rom: 10 / 15 };
+      for (const c of r.checks) if (scale[c.key]) { c.pts *= scale[c.key]; c.max = Math.round(c.max * scale[c.key]); }
+      r.checks.push({ key: "knees", label: "Knees out over toes", value: `${Math.round(kr * 100)}% of foot width`, status: st, pts: st === "ok" ? 20 : st === "warn" ? 10 : 3, max: 20 });
+    }
     r.score = Math.round(r.checks.reduce((s, c) => s + c.pts, 0));
   }
 
@@ -235,11 +312,14 @@ export function analyze(frames, opts) {
     avgScore: out.length ? Math.round(avg("score")) : null,
     avgLean: r1(avg("lean")), avgArmTorso: r1(avg("armTorso")), avgDepthCm: depthCm ? r1(avg("depthCm")) : null,
     avgBodyLine: r1(avg("bodyLine")),
+    view, minKneeRatio: kneeTrack && out.length ? r2(Math.min(...out.map((r) => r.kneeRatio))) : null,
+    avgAsym: kneeTrack ? r1(avg("asym")) : null,
   };
 
   const series = t.map((tt, i) => ({
     t: r2(tt), angle: r1(angle[i]), armTorso: r1(armTorso[i]), lean: r1(lean[i]), bodyLine: r1(bodyLine[i]),
     speed: r2(speed[i]), vy: r2(vy[i]), phase: phase[i], conf: r2(conf[i]), depthCm: depthCm ? r1(depthCm[i]) : null,
+    kneeRatio: kneeRatio ? r2(kneeRatio[i]) : null,
   }));
   const points = t.map((_, i) => {
     const o = {};
@@ -249,7 +329,7 @@ export function analyze(frames, opts) {
   });
 
   return {
-    meta: { exercise: opts.exercise, name: ex.name, side: sideName, fps: r1(fps), mPerPx, eccTarget, angleMode: mode,
+    meta: { exercise: opts.exercise, name: ex.name, side: sideName, view, kneeTrack, fps: r1(fps), mPerPx, eccTarget, angleMode: view === "front" ? "blend" : mode,
             angleName: ex.angleName, type: ex.type, setStart: r2(setStart), setEnd: r2(setEnd), width: W, height: H },
     reps: out, summary, series, points, notes: coachNotes(ex, out, summary, eccTarget, opts.exercise),
   };
@@ -305,6 +385,16 @@ export function coachNotes(ex, reps, s, eccTarget, key) {
   else if (loss >= 20) notes.push({ level: "info", title: "Solid effort", body: `Your speed fell ${Math.round(loss)}% by the last rep: probably 1–3 reps in reserve. Good for most sets; push the last set closer to failure.` });
   else notes.push({ level: "info", title: "You had more in the tank", body: `Speed only fell ${Math.round(loss)}% by the last rep. Add reps or load next time.` });
   // exercise-specific
+  if (s.view === "front") {
+    notes.push({ level: "info", title: "Filmed from the front", body: "Rep count and tempo are exact. Depth and lockout angles are estimates (about ±15°), so those checks are scored loosely. Film from the side when you want to check depth and lockout precisely." });
+    if (s.minKneeRatio != null) {
+      const okR = key === "sumosquats" ? 0.95 : 0.85;
+      const caved = reps.filter((r) => r.kneeRatio < okR).map((r) => r.rep);
+      if (caved.length) notes.push({ level: "warn", title: `Knees drifted in on rep${caved.length > 1 ? "s" : ""} ${caved.join(", ")}`, body: `At their narrowest your knees were ${Math.round(s.minKneeRatio * 100)}% of your foot width. Push your knees out over your toes, especially on the way up${key === "sumosquats" ? ". In a sumo stance they should track wide, in line with your toes" : ""}.` });
+      else notes.push({ level: "ok", title: "Knees tracked out over your toes", body: `Your knees stayed at least ${Math.round(s.minKneeRatio * 100)}% of your foot width at the bottom of every rep. Good knee control.` });
+      if (s.avgAsym > 15) notes.push({ level: "warn", title: "Uneven depth left vs right", body: `Your left and right knees differed by about ${Math.round(s.avgAsym)}° at the bottom. You may be shifting toward one side; check that your weight is even across both feet.` });
+    }
+  }
   if (ex.cues?.lean && Number.isFinite(s.avgLean)) notes.push({ level: "info", title: `Lean averaged ${Math.round(s.avgLean)}°`, body: ex.cues.lean });
   if (key === "pushups" && s.avgBodyLine < 160) notes.push({ level: "warn", title: "Hips sagging or piking", body: `Your shoulder–hip–ankle line bent to ${Math.round(s.avgBodyLine)}°. Brace your core and squeeze your glutes to keep it near 180°.` });
   // progression

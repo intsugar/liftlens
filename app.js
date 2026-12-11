@@ -1,10 +1,10 @@
 // LiftLens UI controller
-import { EXERCISES } from "./exercises.js?v=5";
-import { analyze } from "./analysis.js?v=5";
-import { trackVideo, loadModel } from "./pose.js?v=5";
-import { timeline, tempoChart, romChart, speedChart, progressChart, barChart, COLORS } from "./charts.js?v=5";
-import { analyzeJumps } from "./jumps.js?v=5";
-import { drawFrame, drawSummary, exportVideo } from "./overlay.js?v=5";
+import { EXERCISES } from "./exercises.js?v=6";
+import { analyze } from "./analysis.js?v=6";
+import { trackVideo, loadModel } from "./pose.js?v=6";
+import { timeline, tempoChart, romChart, speedChart, progressChart, barChart, COLORS } from "./charts.js?v=6";
+import { analyzeJumps } from "./jumps.js?v=6";
+import { drawFrame, drawSummary, exportVideo, canvasSize } from "./overlay.js?v=6";
 
 const $ = (id) => document.getElementById(id);
 const STORE = "liftlens.sessions.v1", PREFS = "liftlens.prefs.v1";
@@ -87,8 +87,9 @@ async function run() {
     const fps = video.duration > 90 ? 15 : 30;
     const t0 = performance.now();
     state.track = await trackVideo(video, {
-      fps, signal: state.abort.signal,
-      onProgress: (p, n) => {
+      fps, signal: state.abort.signal, container: $("track-view"),
+      onProgress: (p, n, msg) => {
+        if (msg) return setProgress(0.03, msg);
         const el = (performance.now() - t0) / 1000, left = p > 0.03 ? el / p - el : NaN;
         setProgress(0.03 + p * 0.95, `Tracking your movement… ${Math.round(p * 100)}%${Number.isFinite(left) ? ` · about ${Math.ceil(left)} s left` : ""} · keep this tab open`);
       },
@@ -152,7 +153,7 @@ function renderResults() {
   $("score-arc").style.stroke = score >= 85 ? "var(--green)" : score >= 70 ? "var(--orange)" : "var(--red)";
   $("res-eyebrow").textContent = `${$("date").value} · ${info.loadText}`;
   $("res-title").textContent = `${ex.name}: ${s.reps} rep${s.reps === 1 ? "" : "s"}`;
-  $("res-sub").textContent = s.reps ? `Average form score ${score}/100 · ${ex.muscles}` : "No clear reps found. Check the exercise and filming angle.";
+  $("res-sub").textContent = s.reps ? `Average form score ${score}/100 · ${ex.muscles}${r.meta.view === "front" ? " · filmed from the front" : ""}` : "No clear reps found. Check the exercise and filming angle.";
   const good = (ok) => (ok ? "var(--green)" : "var(--orange)");
   $("kpis").replaceChildren(...(s.reps ? [
     kpi("Reps", s.reps, "", `${Math.round(s.setTime)} s set`),
@@ -162,7 +163,9 @@ function renderResults() {
     kpi("Time under tension", Math.round(s.tut), "s", "all reps"),
     kpi("Peak speed", s.peakSpeed.toFixed(2), "m/s", `avg ${s.avgConSpeed.toFixed(2)} m/s lifting`),
     kpi("Speed loss, last rep", Math.round(s.lastSpeedLoss), "%", "vs best early rep"),
+    ...(s.minKneeRatio != null ? [kpi("Knee tracking", Math.round(s.minKneeRatio * 100), "%", "narrowest knee width vs feet", s.minKneeRatio >= (r.meta.exercise === "sumosquats" ? 0.95 : 0.85) ? "var(--green)" : "var(--orange)")] : []),
   ] : []));
+  if (r.meta.kneeTrack) setHTML("checks-legend", 'Checks, in order: lowering time, depth, lockout, control, full range, knees out over toes. <span class="dot ok"></span>good <span class="dot warn"></span>needs work <span class="dot bad"></span>off target. Front view points: 25 / 20 / 10 / 15 / 10 / 20 (depth and lockout are judged loosely from the front).');
 
   renderNotes(r.notes);
   $("tl-title").textContent = `${ex.angleName} angle through the set`;
@@ -256,8 +259,9 @@ function renderTable() {
   const cols = r.meta.mode === "jump" ? [["rep", "Jump"], ["score", "Score"], ["jumpCm", "Hip rise cm"], ["boxCm", "Box cm"], ["takeoffSpeed", "Takeoff m/s"], ["speedLoss", "Speed loss %"], ["airTime", "Air s"], ["dipKnee", "Dip knee °"], ["landKnee", "Landing knee °"], ["stabilize", "Stick s"], ...(r.meta.view === "frontal" ? [["kneeRatioLand", "Knee width land"], ["kneeRatioDip", "Knee width dip"]] : [["asymDeg", "L/R diff °"]]), ["restBefore", "Rest before s"]] : [["rep", "Rep"], ["score", "Score"], ["tempo", "Tempo (L-T-U)"], ["rom", "Range °"], ["closedAngle", `${ex.closedLabel} °`], ["openAngle", `${ex.openLabel} °`], ["tut", "TUT s"], ["conSpeed", "Speed m/s"], ["speedLoss", "Speed loss %"]];
   if (r.meta.mode !== "jump") {
   if (ex.extras.includes("armTorso")) cols.push(["armTorso", "Arm–torso °"]);
-  if (ex.extras.includes("lean")) cols.push(["lean", "Lean °"]);
-  if (r.meta.exercise === "dips" || r.meta.exercise === "squats") cols.push(["depthCm", "Depth cm"]);
+  if (ex.extras.includes("lean") && r.meta.view !== "front") cols.push(["lean", "Lean °"]);
+  if (r.meta.kneeTrack) cols.push(["kneeRatio", "Knee width"], ["asym", "L/R diff °"]);
+  if (["dips", "squats", "sumosquats"].includes(r.meta.exercise)) cols.push(["depthCm", "Depth cm"]);
   if (ex.type === "push") cols.push(["hitch", "Bounce °"]);
   }
   const t = $("rep-table"); t.replaceChildren();
@@ -280,13 +284,13 @@ const canvas = $("canvas"), ctx = canvas.getContext("2d");
 let playing = false, showSummary = false;
 function sizeCanvas() {
   const scale = Math.min(1, 1080 / Math.min(video.videoWidth, video.videoHeight));
-  canvas.width = Math.round(video.videoWidth * scale); canvas.height = Math.round(video.videoHeight * scale);
+  const sz = canvasSize(video.videoWidth, video.videoHeight); canvas.width = sz.w; canvas.height = sz.h;
 }
 function paint() {
   if (!state.result) return;
   if (showSummary) { drawSummary(ctx, video, state.result, { ...loadInfo(), title: EXERCISES[state.result.meta.exercise].name }); return; }
   if ($("overlay").checked) drawFrame(ctx, video, state.result, video.currentTime, { ...loadInfo(), title: EXERCISES[state.result.meta.exercise].name });
-  else ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+  else { ctx.fillStyle = "#0d0d10"; ctx.fillRect(0, 0, canvas.width, canvas.height); const vh = Math.round(canvas.width * video.videoHeight / video.videoWidth); ctx.drawImage(video, 0, 0, canvas.width, vh); }
   $("scrub").value = String(Math.round((video.currentTime / video.duration) * 1000));
 }
 function loop() { paint(); if (playing) video.requestVideoFrameCallback ? video.requestVideoFrameCallback(loop) : requestAnimationFrame(loop); }

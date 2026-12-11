@@ -136,13 +136,14 @@ function resample(raw, duration, fps) {
  * Track every sampled frame of a video.
  * Returns {frames: [{t, lm, wlm}], width, height, duration, failed}
  */
-export async function trackVideo(srcVideo, { fps = 30, onProgress = () => {}, signal } = {}) {
+export async function trackVideo(srcVideo, { fps = 30, onProgress = () => {}, signal, container } = {}) {
   let lmk = await loadModel();
-  // A dedicated element that stays "rendered" (hidden elements may never decode frames on some devices).
+  // A dedicated, visible element: phone browsers may not decode or paint frames of a hidden video.
   const video = document.createElement("video");
   video.muted = true; video.playsInline = true; video.preload = "auto"; video.src = srcVideo.currentSrc || srcVideo.src;
-  video.style.cssText = "position:fixed;left:0;top:0;width:2px;height:2px;opacity:0.01;pointer-events:none;z-index:-1";
-  document.body.appendChild(video);
+  video.setAttribute("muted", ""); video.setAttribute("playsinline", "");
+  if (container) { video.className = "track-preview"; container.replaceChildren(video); }
+  else { video.style.cssText = "position:fixed;left:0;bottom:0;width:120px;height:auto;opacity:0.02;pointer-events:none;z-index:-1"; document.body.appendChild(video); }
   try {
     await new Promise((res, rej) => {
       if (video.readyState >= 2) return res();
@@ -157,11 +158,20 @@ export async function trackVideo(srcVideo, { fps = 30, onProgress = () => {}, si
     const ctx = canvas.getContext("2d", { willReadFrequently: false });
 
     const duration = video.duration;
-    let failed = 0, streak = 0, empty = 0;
+    let failed = 0, streak = 0, empty = 0, blank = 0, checked = 0;
+    const probe = document.createElement("canvas"); probe.width = probe.height = 16;
+    const pctx = probe.getContext("2d", { willReadFrequently: true });
+    const isBlank = () => {   // a frame that drew as solid black/one colour = the browser gave us nothing
+      pctx.drawImage(canvas, 0, 0, 16, 16);
+      const d = pctx.getImageData(0, 0, 16, 16).data;
+      let mn = 255, mx = 0; for (let i = 0; i < d.length; i += 4) { const v = d[i] + d[i + 1] + d[i + 2]; mn = Math.min(mn, v); mx = Math.max(mx, v); }
+      return mx - mn < 12;
+    };
     // run the model on whatever frame is in `video` right now
     const detect = async (time) => {
       if (!(video.videoWidth && video.readyState >= 2)) { empty++; return { t: time, lm: null, wlm: null }; }
       ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      if (checked++ % 10 === 0 && isBlank()) blank++;
       try {
         const res = lmk.detectForVideo(canvas, nextTs());
         streak = 0;
@@ -179,14 +189,29 @@ export async function trackVideo(srcVideo, { fps = 30, onProgress = () => {}, si
       }
     };
 
-    let raw = video.requestVideoFrameCallback
-      ? await trackByPlaying(video, duration, fps, detect, onProgress, signal)
-      : await trackBySeeking(video, duration, fps, detect, onProgress, signal);
+    let mode = video.requestVideoFrameCallback ? "play" : "seek";
+    const run = () => (mode === "play" ? trackByPlaying(video, duration, fps, detect, onProgress, signal) : trackBySeeking(video, duration, fps, detect, onProgress, signal));
+    let raw = await run();
+    const found = (r) => r.filter((f) => f.lm).length / Math.max(1, r.length);
+    // Nobody found? Retry once a different way before giving up:
+    //  - blank frames -> the browser didn't hand us the picture: step through by seeking instead
+    //  - real frames but no person -> the phone's GPU path failed silently: use the CPU
+    if (found(raw) < 0.05 && !signal?.aborted) {
+      const blankFrac = blank / Math.max(1, Math.ceil(checked / 10));
+      if (blankFrac > 0.5 && mode === "play") mode = "seek";
+      else if (delegate === "GPU") lmk = await reset(true);
+      else mode = mode === "play" ? "seek" : "play";
+      console.warn("No pose found; retrying with", mode, delegate);
+      onProgress(0, 0, "Retrying in compatibility mode…");
+      failed = 0; streak = 0; empty = 0; blank = 0; checked = 0;
+      raw = await run();
+    }
     const frames = resample(raw, duration, fps);
+    const diag = `${mode}, ${delegate}, blank ${Math.round((100 * blank) / Math.max(1, Math.ceil(checked / 10)))}%`;
     if (frames.length && empty / frames.length > 0.5) throw new Error("Most frames of this video couldn't be decoded. Re-export it as a 1080p H.264 MP4 and try again.");
-    if (frames.length && frames.every((f) => !f.lm)) throw new Error("No person was found in the video. Make sure your whole body is in frame and well lit.");
+    if (frames.length && frames.every((f) => !f.lm)) throw new Error(`No person was found in the video. Make sure your whole body is in frame and well lit. (Details for support: ${diag})`);
     onProgress(1, frames.length);
-    return { frames, width: W0, height: H0, duration, failed };
+    return { frames, width: W0, height: H0, duration, failed, diag };
   } finally {
     video.removeAttribute("src"); video.load(); video.remove();
   }
