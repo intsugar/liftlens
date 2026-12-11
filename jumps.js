@@ -1,7 +1,7 @@
 // Box-jump analysis: finds each jump onto the box and measures the dip, takeoff, air time,
 // landing and (when filmed from the front or behind) whether the knees cave in.
-import { LM } from "./exercises.js?v=4";
-import { angleAt, interp, savgol } from "./analysis.js?v=4";
+import { LM } from "./exercises.js?v=5";
+import { angleAt, interp, savgol } from "./analysis.js?v=5";
 
 const MIN_VIS = 0.4;
 const mean = (xs) => { const v = xs.filter(Number.isFinite); return v.length ? v.reduce((s, x) => s + x, 0) / v.length : NaN; };

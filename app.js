@@ -1,10 +1,10 @@
 // LiftLens UI controller
-import { EXERCISES } from "./exercises.js?v=4";
-import { analyze } from "./analysis.js?v=4";
-import { trackVideo, loadModel } from "./pose.js?v=4";
-import { timeline, tempoChart, romChart, speedChart, progressChart, barChart, COLORS } from "./charts.js?v=4";
-import { analyzeJumps } from "./jumps.js?v=4";
-import { drawFrame, drawSummary, exportVideo } from "./overlay.js?v=4";
+import { EXERCISES } from "./exercises.js?v=5";
+import { analyze } from "./analysis.js?v=5";
+import { trackVideo, loadModel } from "./pose.js?v=5";
+import { timeline, tempoChart, romChart, speedChart, progressChart, barChart, COLORS } from "./charts.js?v=5";
+import { analyzeJumps } from "./jumps.js?v=5";
+import { drawFrame, drawSummary, exportVideo } from "./overlay.js?v=5";
 
 const $ = (id) => document.getElementById(id);
 const STORE = "liftlens.sessions.v1", PREFS = "liftlens.prefs.v1";
@@ -90,7 +90,7 @@ async function run() {
       fps, signal: state.abort.signal,
       onProgress: (p, n) => {
         const el = (performance.now() - t0) / 1000, left = p > 0.03 ? el / p - el : NaN;
-        setProgress(0.03 + p * 0.95, `Tracking frame ${n} of ~${Math.round(video.duration * fps)}${Number.isFinite(left) ? ` · about ${Math.ceil(left)} s left` : ""}`);
+        setProgress(0.03 + p * 0.95, `Tracking your movement… ${Math.round(p * 100)}%${Number.isFinite(left) ? ` · about ${Math.ceil(left)} s left` : ""} · keep this tab open`);
       },
     });
     runAnalysis();
