@@ -1,10 +1,10 @@
 // LiftLens UI controller
-import { EXERCISES } from "./exercises.js?v=8";
-import { analyze } from "./analysis.js?v=8";
-import { trackVideo, loadModel } from "./pose.js?v=8";
-import { timeline, tempoChart, romChart, speedChart, progressChart, barChart, COLORS } from "./charts.js?v=8";
-import { analyzeJumps } from "./jumps.js?v=8";
-import { drawFrame, drawSummary, exportVideo, canvasSize } from "./overlay.js?v=8";
+import { EXERCISES } from "./exercises.js?v=9";
+import { analyze } from "./analysis.js?v=9";
+import { trackVideo, loadModel } from "./pose.js?v=9";
+import { timeline, tempoChart, romChart, speedChart, progressChart, barChart, COLORS } from "./charts.js?v=9";
+import { analyzeJumps } from "./jumps.js?v=9";
+import { drawFrame, drawSummary, exportVideo, canvasSize, pickLayout } from "./overlay.js?v=9";
 
 const $ = (id) => document.getElementById(id);
 const STORE = "liftlens.sessions.v1", PREFS = "liftlens.prefs.v1";
@@ -326,7 +326,11 @@ const canvas = $("canvas"), ctx = canvas.getContext("2d");
 let playing = false, showSummary = false;
 function sizeCanvas() {
   const scale = Math.min(1, 1080 / Math.min(video.videoWidth, video.videoHeight));
-  const sz = canvasSize(video.videoWidth, video.videoHeight); canvas.width = sz.w; canvas.height = sz.h;
+  const box = canvas.parentElement;
+  const bw = box.clientWidth || window.innerWidth, bh = window.innerHeight * 0.8;
+  const layout = window.innerWidth < 700 ? "below" : pickLayout(video.videoWidth, video.videoHeight, bw, bh);
+  const sz = canvasSize(video.videoWidth, video.videoHeight, layout, bw / bh);
+  canvas.width = sz.w; canvas.height = sz.h; canvas.dataset.layout = layout;
 }
 function paint() {
   if (!state.result) return;
@@ -357,14 +361,17 @@ video.addEventListener("ended", () => { playing = false; $("play").textContent =
 $("scrub").addEventListener("input", (e) => seekTo((e.target.value / 1000) * video.duration));
 $("rate").addEventListener("change", (e) => (video.playbackRate = parseFloat(e.target.value)));
 $("overlay").addEventListener("change", paint);
-let rz; window.addEventListener("resize", () => { clearTimeout(rz); rz = setTimeout(() => state.redraw?.(), 150); });
+let rz; window.addEventListener("resize", () => { clearTimeout(rz); rz = setTimeout(() => {
+  state.redraw?.();
+  if (state.result && !$("results").hidden && video.videoWidth) { const before = canvas.dataset.layout; sizeCanvas(); if (canvas.dataset.layout !== before || true) paint(); }
+}, 150); });
 
 $("export").addEventListener("click", async () => {
   const btn = $("export"), st = $("export-status");
   btn.disabled = true; video.pause();
   try {
     const info = { ...loadInfo(), title: EXERCISES[state.result.meta.exercise].name };
-    const blob = await exportVideo(video, state.result, info, { onProgress: (p) => (st.textContent = `Recording… ${Math.round(p * 100)}% (plays in real time)`) });
+    const blob = await exportVideo(video, state.result, info, { layout: canvas.dataset.layout || "below", aspect: canvas.width / canvas.height, onProgress: (p) => (st.textContent = `Recording… ${Math.round(p * 100)}% (plays in real time)`) });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
     a.download = `${state.result.meta.exercise}-${$("date").value}-analysis.${blob.type.includes("mp4") ? "mp4" : "webm"}`;
