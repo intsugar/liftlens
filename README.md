@@ -17,7 +17,9 @@ Upload a video of one set and get a rep-by-rep breakdown of your lift: range of 
 - One set per video. 1080p at 30 fps is plenty.
 
 ## Supported exercises
-Dips, push-ups, bench press, shoulder press, skull crushers, pull-ups/chin-ups, rows/lat pulldown, biceps curls, squats, deadlifts, leg curls, Nordic curls, calf raises.
+Dips, push-ups, bench press, shoulder press, skull crushers, pull-ups/chin-ups, rows/lat pulldown, biceps curls, squats, deadlifts, leg curls, Nordic curls, calf raises, and **box jumps**.
+
+**Box jumps** get their own analysis: jump count, dip depth, takeoff speed, hip rise, estimated box height, air time, landing softness, how quickly you stick the landing, and (when filmed from the front or behind) whether your knees cave in.
 
 Each exercise is defined in `exercises.js` by the joint angle it tracks and its targets. Edit that file to add more exercises or change the targets.
 
@@ -37,6 +39,7 @@ Expect angles to be within roughly 5–10°. That's good for comparing your own 
 | `app.js` | UI: upload, results, player, export, history |
 | `pose.js` | Loads MediaPipe and tracks each frame |
 | `analysis.js` | Angles, reps, phases, speed, scores, coach notes |
+| `jumps.js` | Box-jump analysis |
 | `exercises.js` | Exercise definitions and targets |
 | `charts.js` | Charts |
 | `overlay.js` | Video overlay, summary card, video export |

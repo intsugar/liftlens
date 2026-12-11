@@ -1,6 +1,6 @@
 // Draws the analysis overlay (skeleton, angle arc, header, glass stats panel, live graph)
 // on a canvas over the video, and the end-of-set summary card. Also exports the result as a video.
-import { EXERCISES } from "./exercises.js?v=3";
+import { EXERCISES } from "./exercises.js?v=4";
 
 const C = { green: "#34d359", blue: "#409fff", yellow: "#ffcc00", purple: "#bf78ff", orange: "#ff9f0a", red: "#ff5046", grey: "#a0a0a8", white: "#fff" };
 const FONT = "Inter, ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
@@ -13,6 +13,7 @@ function idxAt(series, t) {
 }
 
 function tabsFor(type) {
+  if (type === "jump") return [["dip", "Dip", C.blue], ["drive", "Drive", C.green], ["air", "Air", C.yellow], ["land", "Land", C.purple]];
   return type === "push"
     ? [["eccentric", "Lower", C.blue], ["closed", "Bottom", C.yellow], ["concentric", "Drive", C.green], ["open", "Lockout", "#8a8a90"]]
     : [["concentric", "Pull", C.green], ["closed", "Squeeze", C.yellow], ["eccentric", "Lower", C.blue], ["open", "Stretch", "#8a8a90"]];
@@ -57,7 +58,9 @@ export function drawFrame(ctx, video, result, t, info) {
 
   // ---- skeleton ----
   const P = (n) => (pts[n] ? [pts[n][0] * k, pts[n][1] * k] : null);
-  const [ja, jb, jc] = ex.joints;
+  const jump = result.meta.mode === "jump";
+  let [ja, jb, jc] = ex.joints;
+  if (jump) [ja, jb, jc] = ["left_hip", "left_knee", "left_ankle"];
   const A = P(ja), B = P(jb), Cc = P(jc);
   const lw = Math.max(2, 7 * u);
   // trail of tracked point (last 0.8 s)
@@ -75,9 +78,18 @@ export function drawFrame(ctx, video, result, t, info) {
     ctx.strokeStyle = C.green; ctx.lineWidth = Math.max(2, 6 * u); ctx.beginPath(); ctx.arc(B[0], B[1], R, a1, a1 + d, d < 0); ctx.stroke();
   }
   ctx.strokeStyle = "#fff"; ctx.lineWidth = lw; ctx.lineCap = "round";
-  const bones = [[ja, jb], [jb, jc]];
-  if (!bones.some(([p, q]) => (p === "shoulder" && q === "hip") || (q === "shoulder" && p === "hip"))) bones.push(["shoulder", "hip"]);
-  for (const [p, q] of bones) { const a = P(p), b = P(q); if (a && b) { ctx.beginPath(); ctx.moveTo(...a); ctx.lineTo(...b); ctx.stroke(); } }
+  let bones = [[ja, jb], [jb, jc]];
+  if (jump) {
+    bones = [["left_shoulder", "right_shoulder"], ["left_hip", "right_hip"], ["left_shoulder", "left_hip"], ["right_shoulder", "right_hip"],
+             ["left_hip", "left_knee"], ["left_knee", "left_ankle"], ["right_hip", "right_knee"], ["right_knee", "right_ankle"]];
+  } else if (!bones.some(([p, q]) => (p === "shoulder" && q === "hip") || (q === "shoulder" && p === "hip"))) bones.push(["shoulder", "hip"]);
+  const caving = jump && result.meta.view === "frontal" && (cur.phase === "land" || cur.phase === "dip" || cur.phase === "drive") && cur.kneeRatio < 0.9;
+  for (const [p, q] of bones) {
+    const a = P(p), b = P(q); if (!a || !b) continue;
+    ctx.strokeStyle = caving && /knee/.test(p + q) ? C.orange : "#fff";
+    ctx.beginPath(); ctx.moveTo(...a); ctx.lineTo(...b); ctx.stroke();
+  }
+  ctx.strokeStyle = "#fff";
   for (const n of new Set(bones.flat())) {
     const p = P(n); if (!p) continue;
     ctx.fillStyle = "rgba(30,30,30,.9)"; ctx.beginPath(); ctx.arc(p[0], p[1], 15 * u, 0, 7); ctx.fill();
@@ -145,7 +157,12 @@ export function drawFrame(ctx, video, result, t, info) {
   const extraKey = ex.extras.includes("armTorso") ? ["Arm–torso", Math.round(cur.armTorso), "°", C.purple]
     : ex.extras.includes("bodyLine") ? ["Body line", Math.round(cur.bodyLine), "°", C.purple]
     : ["Range", rep ? Math.round(rep.rom) : 0, "°", C.purple];
-  const stats = [
+  const stats = jump ? [
+    ["Speed", inSet ? cur.speed.toFixed(2) : "0.00", "m/s", C.blue], ["Hip height", Math.round(cur.hipCm), "cm", C.purple],
+    result.meta.view === "frontal" ? ["Knee width", Math.round((cur.kneeRatio || 0) * 100), "%", cur.kneeRatio < 0.9 ? C.orange : C.green]
+      : ["Air time", rep ? rep.airTime.toFixed(2) : "0.00", "s", C.yellow],
+    ["Jump time", repTime.toFixed(1), "s", C.yellow],
+  ] : [
     ["Speed", inSet ? cur.speed.toFixed(2) : "0.00", "m/s", C.blue], extraKey,
     ["Lean", Math.round(cur.lean), "°", C.orange], ["Rep time", repTime.toFixed(1), "s", C.yellow],
   ];
@@ -158,20 +175,23 @@ export function drawFrame(ctx, video, result, t, info) {
   });
   // live graph
   const gx0 = px + 32 * u, gx1 = px + pw - 100 * u, gy0 = py + 470 * u, gy1 = py + ph - 32 * u;
-  for (const v of [180, 90, 0]) {
-    const yy = gy1 - ((gy1 - gy0) * v) / 180;
+  const gk = jump ? "hipCm" : "angle";
+  let g0 = 0, g1 = 180;
+  if (jump) { g0 = Math.min(-10, ...s.map((p) => p.hipCm ?? 0)); g1 = Math.max(20, ...s.map((p) => p.hipCm ?? 0)); }
+  for (const v of jump ? [Math.round(g1), 0, Math.round(g0)] : [180, 90, 0]) {
+    const yy = gy1 - ((gy1 - gy0) * (v - g0)) / (g1 - g0);
     ctx.strokeStyle = "rgba(255,255,255,.12)"; ctx.lineWidth = Math.max(1, 2 * u); ctx.beginPath(); ctx.moveTo(gx0, yy); ctx.lineTo(gx1, yy); ctx.stroke();
-    text(ctx, `${v}°`, px + pw - 36 * u, yy, font(400, 22 * u), C.grey, "right", "middle");
+    text(ctx, jump ? `${v}cm` : `${v}°`, px + pw - 36 * u, yy, font(400, 22 * u), C.grey, "right", "middle");
   }
   const t0 = s[0].t, t1 = s[s.length - 1].t;
-  const X = (tt) => gx0 + ((gx1 - gx0) * (tt - t0)) / (t1 - t0 || 1), Y = (a) => gy1 - ((gy1 - gy0) * Math.max(0, Math.min(180, a))) / 180;
+  const X = (tt) => gx0 + ((gx1 - gx0) * (tt - t0)) / (t1 - t0 || 1), Y = (a) => gy1 - ((gy1 - gy0) * (Math.max(g0, Math.min(g1, a ?? 0)) - g0)) / (g1 - g0);
   ctx.beginPath(); ctx.moveTo(X(s[0].t), gy1);
-  for (let j = 0; j <= i; j++) ctx.lineTo(X(s[j].t), Y(s[j].angle));
+  for (let j = 0; j <= i; j++) ctx.lineTo(X(s[j].t), Y(s[j][gk]));
   ctx.lineTo(X(s[i].t), gy1); ctx.closePath(); ctx.fillStyle = "rgba(52,211,89,.18)"; ctx.fill();
-  ctx.beginPath(); for (let j = 0; j <= i; j++) j ? ctx.lineTo(X(s[j].t), Y(s[j].angle)) : ctx.moveTo(X(s[j].t), Y(s[j].angle));
+  ctx.beginPath(); for (let j = 0; j <= i; j++) j ? ctx.lineTo(X(s[j].t), Y(s[j][gk])) : ctx.moveTo(X(s[j].t), Y(s[j][gk]));
   ctx.strokeStyle = C.green; ctx.lineWidth = Math.max(2, 5 * u); ctx.stroke();
   ctx.fillStyle = "#fff"; ctx.strokeStyle = C.green; ctx.lineWidth = Math.max(2, 5 * u);
-  ctx.beginPath(); ctx.arc(X(s[i].t), Y(s[i].angle), 11 * u, 0, 7); ctx.fill(); ctx.stroke();
+  ctx.beginPath(); ctx.arc(X(s[i].t), Y(s[i][gk]), 11 * u, 0, 7); ctx.fill(); ctx.stroke();
 }
 
 /** summary card drawn over a blurred copy of `bg` (a canvas or video) */
@@ -185,10 +205,16 @@ export function drawSummary(ctx, bg, result, info) {
   const pw = Math.min(W - 60 * u, 1020 * u), x0 = (W - pw) / 2, y0 = Math.max(40 * u, (H - 1760 * u) / 2), ph = Math.min(H - 2 * y0, 1760 * u);
   glass(ctx, null, x0, y0, pw, ph, 56 * u, 0.9);
   const s = result.summary, reps = result.reps, X = x0 + 40 * u, XR = x0 + pw - 40 * u;
+  const jump = result.meta.mode === "jump";
   text(ctx, "SUMMARY", X, y0 + 80 * u, font(500, 28 * u), C.grey);
   text(ctx, info.title || result.meta.name, X, y0 + 160 * u, font(700, 66 * u), "#fff");
-  text(ctx, [info.loadText, `${s.reps} reps`, `${Math.round(s.setTime)}s set`, `score ${s.avgScore}/100`].filter(Boolean).join("  ·  "), X, y0 + 215 * u, font(400, 32 * u), C.grey);
-  const tiles = [["Reps", s.reps, "", C.green], ["Avg range", Math.round(s.avgRom), "°", C.green],
+  text(ctx, [jump && !(info.load > 0) ? "bodyweight" : info.loadText, `${s.reps} ${jump ? "jumps" : "reps"}`, `${Math.round(s.setTime)}s set`, `score ${s.avgScore}/100`].filter(Boolean).join("  ·  "), X, y0 + 215 * u, font(400, 32 * u), C.grey);
+  const f = (v, d = 0) => (Number.isFinite(v) ? v.toFixed(d) : "–");
+  const tiles = jump ? [["Jumps", s.reps, "", C.green], ["Best hip rise", f(s.bestJumpCm), "cm", C.green],
+    ["Takeoff speed", f(s.peakSpeed, 2), "m/s", C.blue], ["Box height", f(s.boxCm), "cm (est.)", C.yellow],
+    ["Landing knee", f(s.avgLandKnee), "°", s.avgLandKnee > 150 ? C.orange : C.green],
+    s.minKneeRatio != null ? ["Knee alignment", f(s.minKneeRatio * 100), "%", s.minKneeRatio >= 0.9 ? C.green : C.orange] : ["Air time", f(s.avgAir, 2), "s", "#fff"]]
+  : [["Reps", s.reps, "", C.green], ["Avg range", Math.round(s.avgRom), "°", C.green],
     ["Peak speed", s.peakSpeed.toFixed(2), "m/s", C.blue], ["Time under tension", Math.round(s.tut), "s", C.yellow],
     ["Avg lowering", s.avgEcc.toFixed(1), `s (goal ${result.meta.eccTarget})`, s.avgEcc >= result.meta.eccTarget * 0.8 ? C.green : C.red],
     ["Speed loss, last rep", Math.round(s.lastSpeedLoss), "%", "#fff"]];
@@ -204,10 +230,10 @@ export function drawSummary(ctx, bg, result, info) {
   // ROM bars
   const cy0 = y0 + 260 * u + 3 * (th + 16 * u);
   ctx.fillStyle = "rgba(255,255,255,.07)"; ctx.beginPath(); ctx.roundRect(X, cy0, XR - X, 320 * u, 26 * u); ctx.fill();
-  text(ctx, "Range of motion", X + 26 * u, cy0 + 56 * u, font(600, 34 * u), "#fff");
-  text(ctx, "degrees per rep", XR - 26 * u, cy0 + 56 * u, font(400, 24 * u), C.grey, "right");
+  text(ctx, jump ? "Hip rise" : "Range of motion", X + 26 * u, cy0 + 56 * u, font(600, 34 * u), "#fff");
+  text(ctx, jump ? "cm per jump" : "degrees per rep", XR - 26 * u, cy0 + 56 * u, font(400, 24 * u), C.grey, "right");
   if (reps.length) {
-    const roms = reps.map((r) => r.rom), lo = Math.min(...roms) - 15, hi = Math.max(...roms) + 4, avg = roms.reduce((a, b) => a + b, 0) / roms.length;
+    const roms = reps.map((r) => (jump ? r.jumpCm : r.rom)), lo = Math.min(...roms) - 15, hi = Math.max(...roms) + 4, avg = roms.reduce((a, b) => a + b, 0) / roms.length;
     const bx0 = X + 30 * u, bx1 = XR - 30 * u, by0 = cy0 + 96 * u, by1 = cy0 + 262 * u, bw = (bx1 - bx0) / roms.length;
     const Y = (v) => by1 - ((by1 - by0) * (v - lo)) / (hi - lo);
     ctx.setLineDash([9 * u, 9 * u]); ctx.strokeStyle = "rgba(255,255,255,.45)"; ctx.lineWidth = Math.max(1, 2 * u);

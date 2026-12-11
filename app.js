@@ -1,9 +1,10 @@
 // LiftLens UI controller
-import { EXERCISES } from "./exercises.js?v=3";
-import { analyze } from "./analysis.js?v=3";
-import { trackVideo, loadModel } from "./pose.js?v=3";
-import { timeline, tempoChart, romChart, speedChart, progressChart } from "./charts.js?v=3";
-import { drawFrame, drawSummary, exportVideo } from "./overlay.js?v=3";
+import { EXERCISES } from "./exercises.js?v=4";
+import { analyze } from "./analysis.js?v=4";
+import { trackVideo, loadModel } from "./pose.js?v=4";
+import { timeline, tempoChart, romChart, speedChart, progressChart, barChart, COLORS } from "./charts.js?v=4";
+import { analyzeJumps } from "./jumps.js?v=4";
+import { drawFrame, drawSummary, exportVideo } from "./overlay.js?v=4";
 
 const $ = (id) => document.getElementById(id);
 const STORE = "liftlens.sessions.v1", PREFS = "liftlens.prefs.v1";
@@ -21,9 +22,21 @@ exSel.value = prefs.exercise || "dips"; $("unit").value = prefs.unit || "lb"; $(
 const localDate = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 $("date").value = localDate(new Date());
 
+const isJump = (k) => EXERCISES[k]?.type === "jump";
+const syncForm = () => { $("ecc-wrap").hidden = isJump(exSel.value); };
+exSel.addEventListener("change", syncForm); syncForm();
+const DEFAULT_HTML = Object.fromEntries(["tl-desc", "c2-title", "c2-desc", "c3-title", "c3-desc", "c4-title", "c4-desc", "checks-legend"].map((id) => [id, $(id).innerHTML]));
+const setHTML = (id, html) => { $(id).innerHTML = html; };   // static strings only
+
 document.querySelectorAll(".tab").forEach((b) => b.addEventListener("click", () => showView(b.dataset.view)));
 function showView(v) {
-  document.querySelectorAll(".tab").forEach((b) => { b.classList.toggle("on", b.dataset.view === v); b.setAttribute("aria-selected", b.dataset.view === v); });
+  const isJump = (k) => EXERCISES[k]?.type === "jump";
+const syncForm = () => { $("ecc-wrap").hidden = isJump(exSel.value); };
+exSel.addEventListener("change", syncForm); syncForm();
+const DEFAULT_HTML = Object.fromEntries(["tl-desc", "c2-title", "c2-desc", "c3-title", "c3-desc", "c4-title", "c4-desc", "checks-legend"].map((id) => [id, $(id).innerHTML]));
+const setHTML = (id, html) => { $(id).innerHTML = html; };   // static strings only
+
+document.querySelectorAll(".tab").forEach((b) => { b.classList.toggle("on", b.dataset.view === v); b.setAttribute("aria-selected", b.dataset.view === v); });
   $("view-analyze").hidden = v !== "analyze"; $("view-history").hidden = v !== "history";
   if (v === "history") renderHistory();
 }
@@ -99,7 +112,13 @@ function setProgress(p, msg) { $("prog-bar").style.width = `${Math.round(p * 100
 
 function runAnalysis(trim = {}) {
   const tr = state.track;
-  const res = analyze(tr.frames, { exercise: exSel.value, width: tr.width, height: tr.height, eccTarget: parseFloat($("ecc").value) || 2.5, ...trim });
+  const opts = { exercise: exSel.value, width: tr.width, height: tr.height, eccTarget: parseFloat($("ecc").value) || 2.5, ...trim };
+  let res;
+  if (isJump(exSel.value)) {
+    const fr = tr.frames.filter((f) => (!Number.isFinite(trim.start) || f.t >= trim.start) && (!Number.isFinite(trim.end) || f.t <= trim.end));
+    res = analyzeJumps(fr.length > 10 ? fr : tr.frames, opts);
+    res.frameOffset = tr.frames.indexOf(fr.length > 10 ? fr[0] : tr.frames[0]);
+  } else res = analyze(tr.frames, opts);
   state.result = res;
   $("progress").hidden = true; $("results").hidden = false;
   if (!trim.start && !trim.end) { $("trim-start").value = res.meta.setStart ? Math.max(0, res.meta.setStart - 0.5).toFixed(1) : ""; $("trim-end").value = res.meta.setEnd ? (res.meta.setEnd + 0.5).toFixed(1) : ""; }
@@ -124,6 +143,8 @@ function kpi(label, value, unit, note, color) {
 }
 
 function renderResults() {
+  for (const [id, html] of Object.entries(DEFAULT_HTML)) setHTML(id, html);
+  if (state.result.meta.mode === "jump") return renderJumpResults();
   const r = state.result, s = r.summary, ex = EXERCISES[r.meta.exercise], info = loadInfo();
   const score = s.avgScore ?? 0;
   $("score").textContent = s.reps ? score : "–";
@@ -143,16 +164,7 @@ function renderResults() {
     kpi("Speed loss, last rep", Math.round(s.lastSpeedLoss), "%", "vs best early rep"),
   ] : []));
 
-  const icon = { bad: ["!", "var(--red)"], warn: ["!", "var(--orange)"], ok: ["✓", "var(--green)"], info: ["i", "var(--blue)"] };
-  $("notes").replaceChildren(...r.notes.map((n) => {
-    const li = document.createElement("li");
-    const ic = document.createElement("span"); ic.className = "ic"; [ic.textContent, ic.style.background] = icon[n.level] || icon.info;
-    const box = document.createElement("div");
-    const t = document.createElement("div"); t.className = "t"; t.textContent = n.title;
-    const b = document.createElement("div"); b.className = "b"; b.textContent = n.body;
-    box.append(t, b); li.append(ic, box); return li;
-  }));
-
+  renderNotes(r.notes);
   $("tl-title").textContent = `${ex.angleName} angle through the set`;
   const altKey = ex.extras.includes("armTorso") ? "armTorso" : null;
   const drawCharts = () => {
@@ -161,6 +173,23 @@ function renderResults() {
     if (r.reps.length) { tempoChart($("ch-tempo"), r.reps, r.meta.eccTarget); romChart($("ch-rom"), r.reps, ex.angleName); speedChart($("ch-speed"), r.reps); }
     else ["ch-tempo", "ch-rom", "ch-speed"].forEach((id) => ($(id).textContent = "No reps found."));
   };
+  finishResults(drawCharts);
+}
+
+function renderNotes(notes) {
+  const icon = { bad: ["!", "var(--red)"], warn: ["!", "var(--orange)"], ok: ["✓", "var(--green)"], info: ["i", "var(--blue)"] };
+  $("notes").replaceChildren(...notes.map((n) => {
+    const li = document.createElement("li");
+    const ic = document.createElement("span"); ic.className = "ic"; [ic.textContent, ic.style.background] = icon[n.level] || icon.info;
+    const box = document.createElement("div");
+    const t = document.createElement("div"); t.className = "t"; t.textContent = n.title;
+    const b = document.createElement("div"); b.className = "b"; b.textContent = n.body;
+    box.append(t, b); li.append(ic, box); return li;
+  }));
+}
+
+function finishResults(drawCharts) {
+  const r = state.result;
   drawCharts();
   state.redraw = drawCharts;
   renderTable();
@@ -169,13 +198,68 @@ function renderResults() {
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
+function renderJumpResults() {
+  const r = state.result, s = r.summary, info = loadInfo();
+  const score = s.avgScore ?? 0;
+  $("score").textContent = s.reps ? score : "–";
+  $("score-arc").style.strokeDashoffset = String(327 * (1 - score / 100));
+  $("score-arc").style.stroke = score >= 85 ? "var(--green)" : score >= 70 ? "var(--orange)" : "var(--red)";
+  $("res-eyebrow").textContent = `${$("date").value} · ${info.load > 0 ? info.loadText : "bodyweight"} · ${s.view === "frontal" ? "filmed front/behind" : "filmed from the side"}`;
+  $("res-title").textContent = `Box jumps: ${s.reps} jump${s.reps === 1 ? "" : "s"}`;
+  $("res-sub").textContent = s.reps ? `Average jump score ${score}/100 · glutes, quads, calves: explosive power` : "No jumps found. Keep your feet and the box in frame.";
+  const f0 = (v, d = 0) => (Number.isFinite(v) ? v.toFixed(d) : "–");
+  const kneeOk = s.minKneeRatio == null ? null : s.minKneeRatio >= 0.9;
+  $("kpis").replaceChildren(...(s.reps ? [
+    kpi("Jumps", s.reps, "", `${Math.round(s.setTime)} s set · ${f0(s.avgRest, 1)} s rest avg`),
+    kpi("Best hip rise", f0(s.bestJumpCm), "cm", `avg ${f0(s.avgJumpCm)} cm`),
+    kpi("Box height", f0(s.boxCm), "cm", "estimated"),
+    kpi("Takeoff speed", f0(s.peakSpeed, 2), "m/s", `avg ${f0(s.avgTakeoff, 2)} m/s`),
+    kpi("Air time", f0(s.avgAir, 2), "s", "takeoff to landing"),
+    kpi("Landing knee", f0(s.avgLandKnee), "°", "90–150° = soft", s.avgLandKnee > 150 ? "var(--orange)" : null),
+    kpi("Dip knee", f0(s.avgDipKnee), "°", `hips drop ${f0(s.avgDipCm)} cm`),
+    s.minKneeRatio != null ? kpi("Knee alignment", f0(s.minKneeRatio * 100), "%", "narrowest knee width vs feet", kneeOk ? "var(--green)" : "var(--orange)")
+      : kpi("Stick time", f0(s.avgStabilize, 1), "s", "landing to still"),
+  ] : []));
+  renderNotes(r.notes);
+  $("tl-title").textContent = "Hip height through the set";
+  setHTML("tl-desc", 'Hip height vs standing, cm. Shading: <i class="sw" style="background:#409fff"></i>dip <i class="sw" style="background:#34d359"></i>drive <i class="sw" style="background:#ffcc00"></i>air <i class="sw" style="background:#bf78ff"></i>landing. Tap to jump the video there.');
+  setHTML("c2-title", "Hip rise per jump"); setHTML("c2-desc", "How high your hips rose above standing, cm. Dashed line = estimated box height.");
+  setHTML("c3-title", "Landing knee angle per jump"); setHTML("c3-desc", "Lowest knee angle after touchdown. 90–150° = soft landing. Higher = stiff, lower = box may be too high.");
+  setHTML("c4-title", "Takeoff speed per jump"); setHTML("c4-desc", "Peak upward hip speed at takeoff, m/s. Red = 15%+ slower than your best early jump.");
+  setHTML("checks-legend", s.view === "frontal"
+    ? 'Checks, in order: soft landing, stuck the landing, takeoff power, loaded dip, knees over toes. <span class="dot ok"></span>good <span class="dot warn"></span>needs work <span class="dot bad"></span>off target. Points: 25 / 15 / 20 / 15 / 25.'
+    : 'Checks, in order: soft landing, stuck the landing, takeoff power, loaded dip, even landing. <span class="dot ok"></span>good <span class="dot warn"></span>needs work <span class="dot bad"></span>off target. Points: 25 / 15 / 20 / 15 / 25.');
+  const drawCharts = () => {
+    const ser = r.series.filter((p) => p.t >= r.meta.setStart - 1.5 && p.t <= r.meta.setEnd + 1.5);
+    const sr = ser.length > 5 ? ser : r.series;
+    const lo = Math.min(-10, ...sr.map((p) => p.hipCm)), hi = Math.max(20, ...sr.map((p) => p.hipCm));
+    const y0 = Math.floor(lo / 10) * 10, y1 = Math.ceil(hi / 10) * 10;
+    const step = Math.max(10, Math.ceil((y1 - y0) / 4 / 10) * 10), ticks = []; for (let v = y0; v <= y1; v += step) ticks.push(v);
+    timeline($("ch-timeline"), sr, { key: "hipCm", y0, y1, ticks, fmt: (v) => v + " cm", unit: " cm", angleLabel: "Hip height",
+      phaseColors: { dip: COLORS.ecc, drive: COLORS.con, air: COLORS.closed, land: COLORS.alt }, phaseNames: { dip: "dip", drive: "drive", air: "air", land: "landing", idle: "between jumps" },
+      onSeek: (t) => { seekTo(t); $("canvas").scrollIntoView({ behavior: "smooth", block: "center" }); } });
+    if (!r.reps.length) { ["ch-tempo", "ch-rom", "ch-speed"].forEach((id) => ($(id).textContent = "No jumps found.")); return; }
+    barChart($("ch-tempo"), r.reps, { key: "jumpCm", fmt: (v) => Math.round(v) + "", label: "Hip rise per jump", ref: Number.isFinite(s.boxCm) ? { value: s.boxCm, label: `box ~${Math.round(s.boxCm)} cm` } : null,
+      tip: (j) => [`Jump ${j.rep}`, `Hip rise ${Math.round(j.jumpCm)} cm`, `Air time ${j.airTime.toFixed(2)} s`, `Score ${j.score}`] });
+    barChart($("ch-rom"), r.reps, { key: "landKnee", fmt: (v) => Math.round(v) + "°", label: "Landing knee angle per jump", y0: 0,
+      color: (j) => (j.landKnee > 150 ? COLORS.bad : j.landKnee < 80 ? COLORS.warn : COLORS.con), ref: { value: 150, label: "150° = stiff above" },
+      tip: (j) => [`Jump ${j.rep}`, `Landing knee ${Math.round(j.landKnee)}°`, `Hips sank ${Math.round(j.landCm)} cm`, `Stuck in ${j.stabilize.toFixed(1)} s`] });
+    barChart($("ch-speed"), r.reps, { key: "takeoffSpeed", fmt: (v) => v.toFixed(2), label: "Takeoff speed per jump",
+      color: (j) => (j.speedLoss >= 15 ? COLORS.bad : COLORS.ecc), top: (j) => (j.speedLoss > 0 ? `−${Math.round(j.speedLoss)}%` : ""),
+      tip: (j) => [`Jump ${j.rep}`, `${j.takeoffSpeed.toFixed(2)} m/s`, `${j.speedLoss}% slower than best early jump`] });
+  };
+  finishResults(drawCharts);
+}
+
 function renderTable() {
   const r = state.result, ex = EXERCISES[r.meta.exercise];
-  const cols = [["rep", "Rep"], ["score", "Score"], ["tempo", "Tempo (L-T-U)"], ["rom", "Range °"], ["closedAngle", `${ex.closedLabel} °`], ["openAngle", `${ex.openLabel} °`], ["tut", "TUT s"], ["conSpeed", "Speed m/s"], ["speedLoss", "Speed loss %"]];
+  const cols = r.meta.mode === "jump" ? [["rep", "Jump"], ["score", "Score"], ["jumpCm", "Hip rise cm"], ["boxCm", "Box cm"], ["takeoffSpeed", "Takeoff m/s"], ["speedLoss", "Speed loss %"], ["airTime", "Air s"], ["dipKnee", "Dip knee °"], ["landKnee", "Landing knee °"], ["stabilize", "Stick s"], ...(r.meta.view === "frontal" ? [["kneeRatioLand", "Knee width land"], ["kneeRatioDip", "Knee width dip"]] : [["asymDeg", "L/R diff °"]]), ["restBefore", "Rest before s"]] : [["rep", "Rep"], ["score", "Score"], ["tempo", "Tempo (L-T-U)"], ["rom", "Range °"], ["closedAngle", `${ex.closedLabel} °`], ["openAngle", `${ex.openLabel} °`], ["tut", "TUT s"], ["conSpeed", "Speed m/s"], ["speedLoss", "Speed loss %"]];
+  if (r.meta.mode !== "jump") {
   if (ex.extras.includes("armTorso")) cols.push(["armTorso", "Arm–torso °"]);
   if (ex.extras.includes("lean")) cols.push(["lean", "Lean °"]);
   if (r.meta.exercise === "dips" || r.meta.exercise === "squats") cols.push(["depthCm", "Depth cm"]);
   if (ex.type === "push") cols.push(["hitch", "Bounce °"]);
+  }
   const t = $("rep-table"); t.replaceChildren();
   const thead = t.createTHead().insertRow();
   const heads = cols.map(([, h]) => h); heads.splice(2, 0, "Checks");
@@ -269,6 +353,7 @@ const METRICS = {
   avgScore: ["Form score", (v) => Math.round(v) + ""], load: ["Load", (v) => +v.toFixed(1) + ""], reps: ["Reps", (v) => Math.round(v) + ""],
   volume: ["Volume", (v) => Math.round(v) + ""], avgRom: ["Avg range", (v) => Math.round(v) + "°"], avgEcc: ["Avg lowering", (v) => v.toFixed(1) + " s"],
   tut: ["Time under tension", (v) => Math.round(v) + " s"], peakSpeed: ["Peak speed", (v) => v.toFixed(2) + " m/s"],
+  bestJumpCm: ["Best hip rise (jumps)", (v) => Math.round(v) + " cm"], avgLandKnee: ["Landing knee (jumps)", (v) => Math.round(v) + "°"],
 };
 hEx.addEventListener("change", renderHistory); $("h-metric").addEventListener("change", renderHistory);
 function renderHistory() {
@@ -288,7 +373,8 @@ function renderHistory() {
   const tb = t.createTBody();
   for (const s of [...sessions].reverse()) {
     const tr = tb.insertRow();
-    for (const v of [s.date, EXERCISES[s.exercise]?.name || s.exercise, s.load ? `${s.load} ${s.unit}` : "BW", s.reps, s.avgScore, Math.round(s.avgRom), s.avgEcc?.toFixed(1), Math.round(s.tut)]) tr.insertCell().textContent = v ?? "–";
+    const fx = (v, d = 0) => (Number.isFinite(v) ? v.toFixed(d) : "–");
+    for (const v of [s.date, EXERCISES[s.exercise]?.name || s.exercise, s.load ? `${s.load} ${s.unit}` : "BW", s.reps, s.avgScore, fx(s.avgRom), fx(s.avgEcc, 1), fx(s.tut)]) tr.insertCell().textContent = v ?? "–";
     const del = document.createElement("button"); del.className = "del"; del.textContent = "✕"; del.title = "Delete session";
     del.addEventListener("click", () => { if (!del.dataset.armed) { del.dataset.armed = 1; del.textContent = "Delete?"; return; } store.set(STORE, store.get(STORE, []).filter((x) => x.id !== s.id)); renderHistory(); });
     tr.insertCell().appendChild(del);

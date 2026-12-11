@@ -35,12 +35,12 @@ function yGrid(c, y, ticks, fmt) {
 }
 
 // angle over time with phase shading; series = [{t, angle, alt?, phase}]
-export function timeline(host, series, { altKey, altLabel, angleLabel, onSeek } = {}) {
+export function timeline(host, series, { altKey, altLabel, angleLabel, onSeek, key = "angle", y0 = 0, y1 = 180, ticks = [0, 45, 90, 135, 180], fmt = (v) => v + "°", unit = "°", phaseColors, phaseNames } = {}) {
   const c = frame(host, 240, `${angleLabel} over time`);
   const ts = series.map((s) => s.t);
   const x = linScale(ts[0], ts[ts.length - 1], c.m.l, c.W - c.m.r);
-  const y = linScale(0, 180, c.H - c.m.b, c.m.t);
-  const pc = { eccentric: COLORS.ecc, closed: COLORS.closed, concentric: COLORS.con };
+  const y = linScale(y0, y1, c.H - c.m.b, c.m.t);
+  const pc = phaseColors || { eccentric: COLORS.ecc, closed: COLORS.closed, concentric: COLORS.con };
   let segStart = 0;
   for (let i = 1; i <= series.length; i++) {
     if (i === series.length || series[i].phase !== series[segStart].phase) {
@@ -49,20 +49,20 @@ export function timeline(host, series, { altKey, altLabel, angleLabel, onSeek } 
       segStart = i;
     }
   }
-  yGrid(c, y, [0, 45, 90, 135, 180], (v) => v + "°");
+  yGrid(c, y, ticks, fmt);
   const step = Math.max(1, Math.ceil((ts[ts.length - 1] - ts[0]) / Math.max(3, Math.floor(c.W / 70))));
   for (let v = Math.ceil(ts[0]); v <= ts[ts.length - 1]; v += step) txt(c.svg, x(v), c.H - 8, v + "s", { "text-anchor": "middle", class: "ax" });
-  const path = (k) => series.map((s, i) => `${i ? "L" : "M"}${x(s.t).toFixed(1)},${y(Math.max(0, Math.min(180, s[k]))).toFixed(1)}`).join("");
+  const path = (k) => series.map((s, i) => `${i ? "L" : "M"}${x(s.t).toFixed(1)},${y(Math.max(y0, Math.min(y1, s[k] ?? 0))).toFixed(1)}`).join("");
   if (altKey) el("path", { d: path(altKey), fill: "none", stroke: COLORS.alt, "stroke-width": 2 }, c.svg);
-  el("path", { d: path("angle"), fill: "none", stroke: COLORS.angle, "stroke-width": 2.2 }, c.svg);
+  el("path", { d: path(key), fill: "none", stroke: COLORS.angle, "stroke-width": 2.2 }, c.svg);
   const cur = el("line", { y1: c.m.t, y2: c.H - c.m.b, stroke: "#fff", opacity: 0 }, c.svg);
   const hit = el("rect", { x: c.m.l, y: c.m.t, width: c.W - c.m.l - c.m.r, height: c.H - c.m.t - c.m.b, fill: "transparent", style: onSeek ? "cursor:pointer" : "" }, c.svg);
   const near = (px) => { const tt = ts[0] + ((px - c.m.l) / (c.W - c.m.l - c.m.r)) * (ts[ts.length - 1] - ts[0]); let b = 0; for (let i = 0; i < series.length; i++) if (Math.abs(series[i].t - tt) < Math.abs(series[b].t - tt)) b = i; return series[b]; };
-  const names = { eccentric: "lowering", closed: "turnaround", concentric: "lifting", open: "between reps" };
+  const names = phaseNames || { eccentric: "lowering", closed: "turnaround", concentric: "lifting", open: "between reps" };
   hit.addEventListener("pointermove", (e) => {
     const r = host.getBoundingClientRect(); const s = near(e.clientX - r.left);
     cur.setAttribute("x1", x(s.t)); cur.setAttribute("x2", x(s.t)); cur.setAttribute("opacity", 0.6);
-    const lines = [`${s.t.toFixed(1)} s · ${names[s.phase] || s.phase}`, `${angleLabel} ${Math.round(s.angle)}°`];
+    const lines = [`${s.t.toFixed(1)} s · ${names[s.phase] || s.phase}`, `${angleLabel} ${Math.round(s[key])}${unit}`];
     if (altKey) lines.push(`${altLabel} ${Math.round(s[altKey])}°`);
     c.show(x(s.t), e.clientY - r.top, lines);
   });
@@ -144,4 +144,22 @@ export function progressChart(host, points, fmt, label) {
     d.addEventListener("pointermove", (e) => { const b = host.getBoundingClientRect(); c.show(e.clientX - b.left, e.clientY - b.top, [p.date, `${label}: ${fmt(p.value)}`, p.label]); });
     d.addEventListener("pointerleave", c.hide);
   });
+}
+
+// generic per-rep bar chart. rows need .rep; opts: {key, fmt, label, color(r), top(r)->text, tip(r)->lines, ref:{value,label}, y0}
+export function barChart(host, rows, { key, fmt = (v) => String(v), label = "", color = () => COLORS.con, top, tip, ref, y0 = 0 }) {
+  const vals = rows.map((r) => r[key]).filter(Number.isFinite);
+  const hi = niceMax(Math.max(...vals, ref?.value ?? 0) * 1.18 || 1);
+  const c = repAxes(host, rows, 240, y0, hi, fmt, label);
+  rows.forEach((r, i) => {
+    const v = r[key]; if (!Number.isFinite(v)) return;
+    const bar = el("rect", { x: c.x(i), y: c.y(Math.max(y0, v)), width: c.w, height: Math.max(1, c.y(y0) - c.y(Math.max(y0, v))), fill: color(r), rx: 3 }, c.svg);
+    const tt = top ? top(r) : fmt(v);
+    if (tt) txt(c.svg, c.x(i) + c.w / 2, c.y(Math.max(y0, v)) - 5, tt, { "text-anchor": "middle", class: "lab" });
+    if (tip) { bar.addEventListener("pointermove", (e) => { const b = host.getBoundingClientRect(); c.show(e.clientX - b.left, e.clientY - b.top, tip(r)); }); bar.addEventListener("pointerleave", c.hide); }
+  });
+  if (ref) {
+    el("line", { x1: c.m.l, x2: c.W - c.m.r, y1: c.y(ref.value), y2: c.y(ref.value), stroke: COLORS.bad, "stroke-dasharray": "5 4", "stroke-width": 1.5 }, c.svg);
+    txt(c.svg, c.m.l + 4, c.y(ref.value) - 5, ref.label, { "text-anchor": "start", class: "lab" });
+  }
 }

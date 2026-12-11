@@ -81,6 +81,12 @@ export const EXERCISES = {
     extras: [], muscles: "Hamstrings (eccentric)",
     closedLabel: "Top", openLabel: "Lowered",
   },
+  boxjumps: {
+    name: "Box jumps", joints: ["hip", "knee", "ankle"], angleName: "Knee", type: "jump",
+    closed: 120, open: 165, track: "hip", ruler: ["hip", "knee"],
+    extras: [], muscles: "Glutes, quads, calves: explosive power",
+    closedLabel: "Dip", openLabel: "Landing",
+  },
   calfraises: {
     name: "Calf raises", joints: ["knee", "ankle", "foot"], angleName: "Ankle", type: "push",
     closed: 70, open: 120, track: "ankle", ruler: ["knee", "ankle"], minRom: 12,
