@@ -2,15 +2,18 @@
 // MediaPipe runtime from jsDelivr (pinned version), model from Google's official model storage.
 import { FilesetResolver, PoseLandmarker } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.3.0/vision_bundle.mjs";
 const WASM = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.3.0/wasm";
-const MODEL_URL = "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/latest/pose_landmarker_full.task";
+const MODELS = {
+  full: "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/latest/pose_landmarker_full.task",
+  lite: "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/latest/pose_landmarker_lite.task",
+};
 const MAX_SIDE = 960;            // frames are downscaled to this before tracking (faster, same accuracy)
 
-let fileset = null, landmarker = null, delegate = "GPU", lastTs = 0;
+let fileset = null, landmarker = null, delegate = "GPU", lastTs = 0, variant = "full";
 
 async function create() {
   fileset ??= await FilesetResolver.forVisionTasks(WASM);
   const make = (d) => PoseLandmarker.createFromOptions(fileset, {
-    baseOptions: { modelAssetPath: MODEL_URL, delegate: d },
+    baseOptions: { modelAssetPath: MODELS[variant], delegate: d },
     runningMode: "VIDEO", numPoses: 1,
     minPoseDetectionConfidence: 0.5, minPosePresenceConfidence: 0.5, minTrackingConfidence: 0.5,
   });
@@ -19,8 +22,12 @@ async function create() {
   return landmarker;
 }
 
-export async function loadModel() {
-  return landmarker ?? create();
+// kind: "full" (most accurate) or "lite" (fast mode)
+export async function loadModel(kind = variant) {
+  if (landmarker && kind === variant) return landmarker;
+  if (landmarker) { try { landmarker.close(); } catch (_) { /* ignore */ } landmarker = null; }
+  variant = kind;
+  return create();
 }
 
 // A fresh graph after an error: MediaPipe stays broken once a frame fails.
@@ -54,7 +61,8 @@ function seek(video, time) {
 // Speed adapts so the model keeps up with the frames; no costly per-frame seeking.
 async function trackByPlaying(video, duration, fps, detect, onProgress, signal) {
   const out = [];
-  let rate = 0.75, busy = 0, lastT = -1, lastFrames = 0, done = false;
+  const maxRate = fps < 30 ? 2 : 1;        // fast mode skips frames, so the video can play faster
+  let rate = fps < 30 ? 1.25 : 0.75, busy = 0, lastT = -1, lastFrames = 0, done = false;
   video.currentTime = 0;
   await new Promise((r) => (video.readyState >= 2 && video.currentTime === 0 ? r() : video.addEventListener("seeked", r, { once: true })));
   video.playbackRate = rate;
@@ -73,7 +81,7 @@ async function trackByPlaying(video, duration, fps, detect, onProgress, signal) 
       if (done) return;
       if (signal?.aborted) return finish(new DOMException("Cancelled", "AbortError"));
       const t = meta.mediaTime;
-      if (t > lastT + 1e-4) {
+      if (t >= lastT + 1 / fps - 0.008) {
         const a = performance.now();
         try { out.push(await detect(t)); } catch (e) { return finish(e); }
         busy = 0.8 * busy + 0.2 * (performance.now() - a);
@@ -90,7 +98,7 @@ async function trackByPlaying(video, duration, fps, detect, onProgress, signal) 
       const got = out.length - lastFrames; lastFrames = out.length;
       const frameMs = 1000 / fps / rate;
       if (busy > frameMs * 0.9 && rate > 0.25) rate = Math.max(0.25, rate * 0.8);
-      else if (busy < frameMs * 0.5 && rate < 1) rate = Math.min(1, rate * 1.15);
+      else if (busy < frameMs * 0.5 && rate < maxRate) rate = Math.min(maxRate, rate * 1.15);
       video.playbackRate = rate;
       if (got === 0 && !video.paused && video.currentTime >= duration - 0.05) finish();
       if (got === 0 && video.paused && !document.hidden) video.play().catch(() => {});
@@ -136,8 +144,10 @@ function resample(raw, duration, fps) {
  * Track every sampled frame of a video.
  * Returns {frames: [{t, lm, wlm}], width, height, duration, failed}
  */
-export async function trackVideo(srcVideo, { fps = 30, onProgress = () => {}, signal, container } = {}) {
-  let lmk = await loadModel();
+export async function trackVideo(srcVideo, { fps = 30, fast = false, onProgress = () => {}, signal, container } = {}) {
+  // Fast mode keeps the full model (the lite one misses reps) and tracks every other frame instead.
+  let lmk = await loadModel("full");
+  if (fast) fps = Math.min(fps, 15);
   // A dedicated, visible element: phone browsers may not decode or paint frames of a hidden video.
   const video = document.createElement("video");
   video.muted = true; video.playsInline = true; video.preload = "auto"; video.src = srcVideo.currentSrc || srcVideo.src;
@@ -206,7 +216,7 @@ export async function trackVideo(srcVideo, { fps = 30, onProgress = () => {}, si
       failed = 0; streak = 0; empty = 0; blank = 0; checked = 0;
       raw = await run();
     }
-    const frames = resample(raw, duration, fps);
+    const frames = resample(raw, duration, 30);   // always analyse on a 30 fps grid (fast mode interpolates)
     const diag = `${mode}, ${delegate}, blank ${Math.round((100 * blank) / Math.max(1, Math.ceil(checked / 10)))}%`;
     if (frames.length && empty / frames.length > 0.5) throw new Error("Most frames of this video couldn't be decoded. Re-export it as a 1080p H.264 MP4 and try again.");
     if (frames.length && frames.every((f) => !f.lm)) throw new Error(`No person was found in the video. Make sure your whole body is in frame and well lit. (Details for support: ${diag})`);

@@ -1,10 +1,10 @@
 // LiftLens UI controller
-import { EXERCISES } from "./exercises.js?v=7";
-import { analyze } from "./analysis.js?v=7";
-import { trackVideo, loadModel } from "./pose.js?v=7";
-import { timeline, tempoChart, romChart, speedChart, progressChart, barChart, COLORS } from "./charts.js?v=7";
-import { analyzeJumps } from "./jumps.js?v=7";
-import { drawFrame, drawSummary, exportVideo, canvasSize } from "./overlay.js?v=7";
+import { EXERCISES } from "./exercises.js?v=8";
+import { analyze } from "./analysis.js?v=8";
+import { trackVideo, loadModel } from "./pose.js?v=8";
+import { timeline, tempoChart, romChart, speedChart, progressChart, barChart, COLORS } from "./charts.js?v=8";
+import { analyzeJumps } from "./jumps.js?v=8";
+import { drawFrame, drawSummary, exportVideo, canvasSize } from "./overlay.js?v=8";
 
 const $ = (id) => document.getElementById(id);
 const STORE = "liftlens.sessions.v1", PREFS = "liftlens.prefs.v1";
@@ -19,6 +19,7 @@ const exSel = $("exercise"), hEx = $("h-exercise");
 for (const [k, e] of Object.entries(EXERCISES)) exSel.add(new Option(e.name, k));
 const prefs = store.get(PREFS, {});
 exSel.value = prefs.exercise || "dips"; $("unit").value = prefs.unit || "lb"; $("ecc").value = prefs.ecc || 2.5;
+$("fast").checked = prefs.fast ?? /Android|iPhone|iPad/i.test(navigator.userAgent);   // default on for phones
 const localDate = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 $("date").value = localDate(new Date());
 
@@ -56,7 +57,7 @@ function setFile(f) {
   $("drop-text").textContent = `${f.name} · ${(f.size / 1e6).toFixed(0)} MB`;
   if (f.lastModified) $("date").value = localDate(new Date(f.lastModified));
   $("go").disabled = false;
-  loadModel().catch(() => {});   // warm up the model while they fill in the form
+  loadModel("full").catch(() => {});   // warm up the model while they fill in the form
 }
 
 function loadInfo() {
@@ -67,10 +68,13 @@ function loadInfo() {
 // ---------- run ----------
 const video = $("video");
 $("go").addEventListener("click", run);
-$("cancel").addEventListener("click", () => state.abort?.abort());
+$("cancel").addEventListener("click", () => { state.abort?.abort(); keepAwake(false); });
 
 async function run() {
-  store.set(PREFS, { exercise: exSel.value, unit: $("unit").value, ecc: $("ecc").value });
+  store.set(PREFS, { exercise: exSel.value, unit: $("unit").value, ecc: $("ecc").value, fast: $("fast").checked });
+  const fast = $("fast").checked;
+  prepareDoneAlert();   // must start inside the tap so phones allow the sound later
+  await keepAwake(true);
   showError("");
   $("setup").hidden = true; $("results").hidden = true; $("progress").hidden = false;
   setProgress(0, "Loading video…");
@@ -83,11 +87,11 @@ async function run() {
     });
     if (video.duration > 180) throw new Error("Please trim the video to one set (under 3 minutes).");
     setProgress(0.02, "Loading the pose model (first time only, ~10 MB)…");
-    await loadModel();
-    const fps = video.duration > 90 ? 15 : 30;
+    await loadModel("full");
+    const fps = fast || video.duration > 90 ? 15 : 30;
     const t0 = performance.now();
     state.track = await trackVideo(video, {
-      fps, signal: state.abort.signal, container: $("track-view"),
+      fps, fast, signal: state.abort.signal, container: $("track-view"),
       onProgress: (p, n, msg) => {
         if (msg) return setProgress(0.03, msg);
         const el = (performance.now() - t0) / 1000, left = p > 0.03 ? el / p - el : NaN;
@@ -95,7 +99,9 @@ async function run() {
       },
     });
     runAnalysis();
+    doneAlert(true);
   } catch (e) {
+    if (e.name !== "AbortError") doneAlert(false);
     $("progress").hidden = true; $("setup").hidden = false;
     if (e.name !== "AbortError") {
       console.error(e);
@@ -105,6 +111,42 @@ async function run() {
         : raw;
       showError(friendly);
     }
+  }
+}
+
+// ---------- keep the screen on while tracking, and signal when done ----------
+let wakeLock = null, audioCtx = null, titleTimer = null;
+async function keepAwake(on) {
+  try {
+    if (on && "wakeLock" in navigator && !wakeLock) { wakeLock = await navigator.wakeLock.request("screen"); wakeLock.addEventListener("release", () => (wakeLock = null)); }
+    if (!on && wakeLock) { await wakeLock.release(); wakeLock = null; }
+  } catch (_) { /* not supported or not allowed: fine */ }
+}
+// the lock drops when the page is hidden; take it again when the person comes back mid-analysis
+document.addEventListener("visibilitychange", () => { if (!document.hidden && !$("progress").hidden) keepAwake(true); });
+function prepareDoneAlert() {
+  try { audioCtx ??= new (window.AudioContext || window.webkitAudioContext)(); if (audioCtx.state === "suspended") audioCtx.resume(); } catch (_) { audioCtx = null; }
+}
+function chime(ok) {
+  if (!audioCtx) return;
+  const notes = ok ? [880, 1175] : [440, 330];
+  notes.forEach((f, i) => {
+    const o = audioCtx.createOscillator(), g = audioCtx.createGain(), t0 = audioCtx.currentTime + i * 0.18;
+    o.frequency.value = f; o.type = "sine";
+    g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(0.25, t0 + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.3);
+    o.connect(g).connect(audioCtx.destination); o.start(t0); o.stop(t0 + 0.32);
+  });
+}
+function doneAlert(ok) {
+  keepAwake(false);
+  try { navigator.vibrate?.(ok ? [180, 90, 180] : [400]); } catch (_) { /* iPhone has no vibration for web pages */ }
+  chime(ok);
+  // flash the tab title until they look
+  const base = "LiftLens · workout video analysis", msg = ok ? "✓ Analysis ready" : "⚠ Analysis stopped";
+  clearInterval(titleTimer);
+  if (document.hidden) {
+    let on = false; titleTimer = setInterval(() => { document.title = (on = !on) ? msg : base; }, 1000);
+    document.addEventListener("visibilitychange", function back() { if (!document.hidden) { clearInterval(titleTimer); document.title = base; document.removeEventListener("visibilitychange", back); } });
   }
 }
 
