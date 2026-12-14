@@ -1,6 +1,6 @@
 // Draws the analysis overlay (skeleton, angle arc, header, glass stats panel, live graph)
 // on a canvas over the video, and the end-of-set summary card. Also exports the result as a video.
-import { EXERCISES } from "./exercises.js?v=16";
+import { EXERCISES } from "./exercises.js?v=17";
 
 const C = { green: "#34d359", blue: "#409fff", yellow: "#ffcc00", purple: "#bf78ff", orange: "#ff9f0a", red: "#ff5046", grey: "#a0a0a8", white: "#fff" };
 const FONT = "Inter, ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
@@ -16,11 +16,12 @@ const PANEL_RATIO = 0.34;   // side panel width as a share of the canvas height
 const MAX_TALL = 5 / 3;
 // Vertical crop for the phone layout, in analysis pixels: fixed for the whole video (no panning),
 // placed so the feet are always in, then centred on the body when there's room.
-function cropTop(result, win) {
+function cropTop(result, win, padB = 0) {
   const Hf = result.meta.height;
   if (win >= Hf - 1) return 0;
   result.__crop ??= {};
-  if (result.__crop[win] != null) return result.__crop[win];
+  const key = `${Math.round(win)}|${Math.round(padB)}`;
+  if (result.__crop[key] != null) return result.__crop[key];
   const s0 = result.meta.setStart, s1 = result.meta.setEnd;
   const tops = [], bots = [];
   result.points.forEach((p, i) => {
@@ -33,15 +34,17 @@ function cropTop(result, win) {
     if (dn.length) bots.push(Math.max(...dn));
   });
   const q = (arr, f) => { const v = arr.slice().sort((x, y) => x - y); return v.length ? v[Math.min(v.length - 1, Math.floor(f * v.length))] : NaN; };
-  const top = q(tops, 0.05), bot = q(bots, 0.95) + 0.03 * Hf;
+  const top = q(tops, 0.05), bot = q(bots, 0.95) + 0.03 * Hf + padB;   // feet stay clear of the controls bar
   let y0 = Number.isFinite(top) && Number.isFinite(bot)
     ? (bot - top <= win ? (top + bot) / 2 - win / 2 : bot - win)     // body fits: centre it; else keep the feet
     : (Hf - win) / 2;
   y0 = Math.max(0, Math.min(Hf - win, y0));
-  return (result.__crop[win] = y0);
+  return (result.__crop[key] = y0);
 }
 
-export function canvasSize(videoW, videoH, layout = "below", boxAspect = 0) {
+export const PANEL_BELOW = 660 / 1080;   // stats panel height under the video, as a share of the width
+export { MAX_TALL };
+export function canvasSize(videoW, videoH, layout = "below", boxAspect = 0, tall = MAX_TALL) {
   if (layout === "side") {
     const vh = Math.max(1280, Math.min(1920, Math.round(videoH / 2) * 2));
     const vw = Math.round((videoW * vh) / videoH / 2) * 2;
@@ -51,7 +54,7 @@ export function canvasSize(videoW, videoH, layout = "below", boxAspect = 0) {
   }
   const scale = Math.min(1080 / Math.min(videoW, videoH), Math.max(1, 720 / videoW));
   const w = Math.round((videoW * scale) / 2) * 2;
-  const vh = Math.round(Math.min(videoH * scale, w * MAX_TALL) / 2) * 2;   // tall phone video is cropped to 3:5
+  const vh = Math.round(Math.min(videoH * scale, w * tall) / 2) * 2;   // tall phone video is cropped (3:5 by default)
   return { w, h: vh + Math.round((660 * w) / 1080 / 2) * 2, vw: w, vh, layout };
 }
 // which layout fits a player box best
@@ -107,8 +110,8 @@ function ring(ctx, cx, cy, r, th, frac, color) {
 export function drawBare(ctx, video, result) {
   const side = ctx.canvas.dataset.layout === "side";
   const CW = ctx.canvas.width, CH = ctx.canvas.height, ar = result.meta.height / result.meta.width;
-  const W = side ? Math.round(CH / ar) : CW, H = side ? CH : Math.round(Math.min(CW * ar, CW * MAX_TALL));
-  const k = W / result.meta.width, cy = side ? 0 : cropTop(result, H / k);
+  const W = side ? Math.round(CH / ar) : CW, H = side ? CH : Math.round(Math.min(CW * ar, +ctx.canvas.dataset.vh || CW * MAX_TALL));
+  const k = W / result.meta.width, cy = side ? 0 : cropTop(result, H / k, (+ctx.canvas.dataset.padb || 0) / k);
   ctx.fillStyle = "#0d0d10"; ctx.fillRect(0, 0, CW, CH);
   ctx.drawImage(video, 0, (cy / result.meta.height) * video.videoHeight, video.videoWidth, (H / k / result.meta.height) * video.videoHeight, 0, 0, W, H);
 }
@@ -117,9 +120,9 @@ export function drawFrame(ctx, video, result, t, info) {
   const side = ctx.canvas.dataset.layout === "side";
   const CW = ctx.canvas.width, CH = ctx.canvas.height, ar = result.meta.height / result.meta.width;
   const W = side ? Math.round(CH / ar) : CW;          // video area
-  const H = side ? CH : Math.round(Math.min(CW * ar, CW * MAX_TALL));
+  const H = side ? CH : Math.round(Math.min(CW * ar, +ctx.canvas.dataset.vh || CW * MAX_TALL));
   const k = W / result.meta.width;                    // analysis px -> canvas px
-  const cy = side ? 0 : cropTop(result, H / k);       // analysis px cropped off the top (phone layout)
+  const cy = side ? 0 : cropTop(result, H / k, (+ctx.canvas.dataset.padb || 0) / k);   // analysis px cropped off the top
   ctx.__vw = W; ctx.__vh = H;
   ctx.__crop = cy || H < CW * ar - 1 ? [(cy / result.meta.height) * video.videoHeight, (H / k / result.meta.height) * video.videoHeight] : null;
   ctx.fillStyle = "#0d0d10"; ctx.fillRect(0, 0, CW, CH);

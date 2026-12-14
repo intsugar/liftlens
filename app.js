@@ -1,10 +1,10 @@
 // LiftLens UI controller
-import { EXERCISES } from "./exercises.js?v=16";
-import { analyze } from "./analysis.js?v=16";
-import { trackVideo, loadModel } from "./pose.js?v=16";
-import { timeline, tempoChart, romChart, speedChart, progressChart, barChart, COLORS } from "./charts.js?v=16";
-import { analyzeJumps } from "./jumps.js?v=16";
-import { drawFrame, drawBare, drawSummary, exportVideo, exportSnapshot, canvasSize, pickLayout } from "./overlay.js?v=16";
+import { EXERCISES } from "./exercises.js?v=17";
+import { analyze } from "./analysis.js?v=17";
+import { trackVideo, loadModel } from "./pose.js?v=17";
+import { timeline, tempoChart, romChart, speedChart, progressChart, barChart, COLORS } from "./charts.js?v=17";
+import { analyzeJumps } from "./jumps.js?v=17";
+import { drawFrame, drawBare, drawSummary, exportVideo, exportSnapshot, canvasSize, pickLayout, MAX_TALL, PANEL_BELOW } from "./overlay.js?v=17";
 
 const $ = (id) => document.getElementById(id);
 const STORE = "liftlens.sessions.v1", PREFS = "liftlens.prefs.v1";
@@ -72,7 +72,8 @@ $("go").addEventListener("click", run);
 $("cancel").addEventListener("click", () => { state.abort?.abort(); keepAwake(false); });
 
 async function run() {
-  store.set(PREFS, { exercise: exSel.value, unit: $("unit").value, ecc: $("ecc").value, fast: $("fast").checked });
+  Object.assign(prefs, { exercise: exSel.value, unit: $("unit").value, ecc: $("ecc").value, fast: $("fast").checked });
+  store.set(PREFS, prefs);
   const fast = $("fast").checked;
   prepareDoneAlert();   // must start inside the tap so phones allow the sound later
   await keepAwake(true);
@@ -326,26 +327,62 @@ function renderTable() {
 // ---------- player ----------
 const canvas = $("canvas"), ctx = canvas.getContext("2d");
 let playing = false, showSummary = false;
+// Player sizing. Phones get a choice (saved): "stacked" = video with the stats panel under it, sized so
+// both fit on the screen at once; "coach" = video left, coach panel right (like the download).
+// Wider screens pick the layout that fills the space best. The play controls float over the video's bottom edge.
 function sizeCanvas() {
-  const scale = Math.min(1, 1080 / Math.min(video.videoWidth, video.videoHeight));
   const box = canvas.parentElement;
-  const bw = box.clientWidth || window.innerWidth, bh = window.innerHeight * 0.8;
-  const layout = window.innerWidth < 700 ? "below" : pickLayout(video.videoWidth, video.videoHeight, bw, bh);
-  const sz = canvasSize(video.videoWidth, video.videoHeight, layout, bw / bh);
-  // Phones: the play controls sit right under the video, over a gap left between the video and the stats
-  // panel (on screen only; the downloaded video has no gap).
-  const ctr = $("controls"), phone = layout === "below" && window.innerWidth < 700;
-  const gap = phone ? Math.round((CONTROLS_H * sz.w) / bw) : 0;
-  canvas.width = sz.w; canvas.height = sz.h + gap; canvas.dataset.layout = layout; canvas.dataset.gap = gap;
-  if (phone) {
-    if (ctr.parentElement !== box) box.appendChild(ctr);
-    ctr.classList.add("float"); ctr.style.top = `${(sz.vh * bw) / sz.w}px`;
+  const bw = box.clientWidth || window.innerWidth;
+  const headerH = document.querySelector("header.top")?.offsetHeight || 0;
+  const availH = Math.max(320, window.innerHeight - headerH - 16);    // screen space under the sticky header
+  const phone = window.innerWidth < 700;
+  const pref = prefs.layout || "stacked";
+  let layout, sz, cssW;
+  if (phone && pref === "coach") {
+    layout = "side";
+    sz = canvasSize(video.videoWidth, video.videoHeight, "side", bw / availH);
+    cssW = Math.min(bw, (availH * sz.w) / sz.h);
+  } else if (phone) {
+    layout = "below";
+    const full = video.videoHeight / video.videoWidth;
+    const tall = Math.min(full, MAX_TALL);
+    // keep 3:5 and the full body; narrow the player only as much as needed to fit the screen
+    cssW = Math.min(bw, availH / (tall + PANEL_BELOW));
+    sz = canvasSize(video.videoWidth, video.videoHeight, "below", 0, tall);
   } else {
-    if (ctr.parentElement === box) box.after(ctr);
-    ctr.classList.remove("float"); ctr.style.top = "";
+    const bh = window.innerHeight * 0.8;
+    layout = pickLayout(video.videoWidth, video.videoHeight, bw, bh);
+    sz = canvasSize(video.videoWidth, video.videoHeight, layout, bw / bh);
+    cssW = Math.min(bw, (bh * sz.w) / sz.h);
   }
+  canvas.width = sz.w; canvas.height = sz.h; canvas.dataset.layout = layout;
+  canvas.dataset.vh = sz.vh; canvas.dataset.vw = sz.vw;
+  canvas.style.width = `${Math.floor(cssW)}px`; canvas.style.height = "auto";
+  // keep the feet clear of the controls bar (canvas px)
+  canvas.dataset.padb = layout === "below" ? Math.round(((CONTROLS_H + 14) * sz.w) / cssW) : 0;
+  placeControls();
 }
-const CONTROLS_H = 60;   // CSS px
+const CONTROLS_H = 40;   // CSS px, the floating controls bar
+function scrollToPlayer() {
+  const headerH = document.querySelector("header.top")?.offsetHeight || 0;
+  const y = canvas.getBoundingClientRect().top + window.scrollY - headerH - 8;
+  window.scrollTo({ top: Math.max(0, y), behavior: "instant" });
+}
+function syncLayoutSwitch() {
+  const sw = $("layout-switch"); if (!sw) return;
+  sw.hidden = window.innerWidth >= 700;
+  for (const b of sw.querySelectorAll("button")) b.classList.toggle("on", b.dataset.layout === (prefs.layout || "stacked"));
+}
+function placeControls() {
+  const ctr = $("controls"), box = canvas.parentElement;
+  if (ctr.parentElement !== box) box.appendChild(ctr);
+  ctr.classList.add("float");
+  const k = canvas.clientWidth / canvas.width;                      // canvas px -> CSS px
+  const left = canvas.offsetLeft, vw = (+canvas.dataset.vw || canvas.width) * k, vh = (+canvas.dataset.vh || canvas.height) * k;
+  ctr.style.left = `${left + 8}px`; ctr.style.width = `${Math.max(150, vw - 16)}px`;
+  ctr.style.top = `${canvas.offsetTop + vh - CONTROLS_H - 8}px`;
+  ctr.classList.toggle("narrow", vw < 300);
+}
 function paint() {
   if (!state.result) return;
   if (showSummary) { drawSummary(ctx, video, state.result, { ...loadInfo(), title: EXERCISES[state.result.meta.exercise].name }); return; }
@@ -356,6 +393,8 @@ function paint() {
 function loop() { paint(); if (playing) video.requestVideoFrameCallback ? video.requestVideoFrameCallback(loop) : requestAnimationFrame(loop); }
 function setupPlayer() {
   sizeCanvas(); showSummary = false;
+  syncLayoutSwitch();
+  requestAnimationFrame(() => { placeControls(); scrollToPlayer(); });
   seekTo(Math.max(0, state.result.meta.setStart - 1));
 }
 function seekTo(t) {
@@ -377,7 +416,7 @@ $("rate").addEventListener("change", (e) => (video.playbackRate = parseFloat(e.t
 $("overlay").addEventListener("change", paint);
 let rz; window.addEventListener("resize", () => { clearTimeout(rz); rz = setTimeout(() => {
   state.redraw?.();
-  if (state.result && !$("results").hidden && video.videoWidth) { const before = canvas.dataset.layout; sizeCanvas(); if (canvas.dataset.layout !== before || true) paint(); }
+  if (state.result && !$("results").hidden && video.videoWidth) { sizeCanvas(); syncLayoutSwitch(); paint(); requestAnimationFrame(placeControls); }
 }, 150); });
 
 $("export").addEventListener("click", async () => {
@@ -409,6 +448,12 @@ $("snapshot").addEventListener("click", async () => {
     document.body.appendChild(a); a.click(); a.remove();
     st.textContent = "Summary image saved to your downloads.";
   } catch (e) { st.textContent = e.message || String(e); }
+});
+
+$("layout-switch").addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-layout]"); if (!b) return;
+  prefs.layout = b.dataset.layout; store.set(PREFS, prefs);
+  sizeCanvas(); syncLayoutSwitch(); paint(); requestAnimationFrame(() => { placeControls(); scrollToPlayer(); });
 });
 
 // ---------- save / history ----------
