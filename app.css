@@ -139,3 +139,8 @@ html { scroll-behavior: smooth; }
 .toggle.fast { white-space: normal; align-items: flex-start; }
 .toggle.fast input { flex: none; margin-top: 3px; }
 .toggle.fast span { flex: 1; min-width: 0; }
+
+/* download buttons: slim, side by side */
+.dl-row { display: flex; gap: 8px; margin-top: 6px; }
+.btn.dl { flex: 1 1 auto; padding: 5px 10px; font-size: 13px; border-radius: 9px; white-space: nowrap; min-width: 0; }
+#export-status:not(:empty) { display: block; margin-top: 4px; }

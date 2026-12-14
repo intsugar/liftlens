@@ -7,7 +7,7 @@
   <meta name="description" content="Upload a lifting video and get rep-by-rep range of motion, tempo, time under tension, speed and coaching notes. Runs entirely on your device.">
   <meta name="theme-color" content="#0d0d10">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='26' fill='none' stroke='%2334d359' stroke-width='8' stroke-dasharray='120 200' transform='rotate(-90 32 32)'/%3E%3Ccircle cx='32' cy='32' r='8' fill='%23fff'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="app.css?v=21">
+  <link rel="stylesheet" href="app.css?v=22">
 </head>
 <body>
   <header class="top">
@@ -87,11 +87,11 @@
             <select id="rate" aria-label="Playback speed"><option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="1" selected>1×</option></select>
             <label class="toggle" title="Show the analysis lines and panel"><input type="checkbox" id="overlay" checked><span>Overlay</span></label>
           </div>
-          <div class="row wrap gap">
-            <button class="btn" id="export">⬇ Download analysis video</button>
-            <button class="btn" id="snapshot">⬇ Summary image</button>
-            <span class="muted small" id="export-status"></span>
+          <div class="dl-row">
+            <button class="btn dl" id="export">⬇ Download analysis video</button>
+            <button class="btn dl" id="snapshot">⬇ Summary image</button>
           </div>
+          <span class="muted small" id="export-status"></span>
         </div>
 
         <div class="card">
