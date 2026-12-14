@@ -1,6 +1,6 @@
 // Draws the analysis overlay (skeleton, angle arc, header, glass stats panel, live graph)
 // on a canvas over the video, and the end-of-set summary card. Also exports the result as a video.
-import { EXERCISES } from "./exercises.js?v=9";
+import { EXERCISES } from "./exercises.js?v=10";
 
 const C = { green: "#34d359", blue: "#409fff", yellow: "#ffcc00", purple: "#bf78ff", orange: "#ff9f0a", red: "#ff5046", grey: "#a0a0a8", white: "#fff" };
 const FONT = "Inter, ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
@@ -38,7 +38,8 @@ function idxAt(series, t) {
   return lo > 0 && Math.abs(series[lo - 1].t - t) < Math.abs(series[lo].t - t) ? lo - 1 : lo;
 }
 
-function tabsFor(type) {
+function tabsFor(type, startsBottom) {
+  if (startsBottom) return [["concentric", "Press", C.green], ["open", "Lockout", "#8a8a90"], ["eccentric", "Lower", C.blue], ["closed", "Rack", C.yellow]];
   if (type === "jump") return [["dip", "Dip", C.blue], ["drive", "Drive", C.green], ["air", "Air", C.yellow], ["land", "Land", C.purple]];
   return type === "push"
     ? [["eccentric", "Lower", C.blue], ["closed", "Bottom", C.yellow], ["concentric", "Drive", C.green], ["open", "Lockout", "#8a8a90"]]
@@ -177,7 +178,7 @@ function drawBottomPanel(ctx, top, CW, st) {
   const u = CW / 1080;                                  // panel spans the full canvas width
   const px = 24 * u, pw = CW - 48 * u, py = top + 30 * u, ph = 600 * u;
   glass(ctx, null, px, py, pw, ph, 56 * u, 0.6);
-  const tabs = tabsFor(result.meta.type);
+  const tabs = tabsFor(result.meta.type, EXERCISES[result.meta.exercise]?.startsBottom);
   const tx0 = px + 32 * u, tw = (pw - 64 * u) / 4;
   ctx.fillStyle = "rgba(255,255,255,.08)"; ctx.beginPath(); ctx.roundRect(tx0, py + 30 * u, pw - 64 * u, 82 * u, 28 * u); ctx.fill();
   const ph_ = inSet ? cur.phase : "open";
@@ -264,14 +265,18 @@ function repNumbers(r, ex, jump, t) {
   ];
   const push = ex.type === "push";
   return [
-    ["Lowering", `${r.ecc.toFixed(1)} s`, after(push ? r.tBottom : r.tEnd)], [ex.closedLabel, `${Math.round(r.closedAngle)}°`, after(r.tBottom)],
-    ["Turnaround", `${r.hold.toFixed(1)} s`, after(r.tEnd)], ["Lifting", `${r.con.toFixed(1)} s`, after(push ? r.tEnd : r.tBottom)],
+    ...(ex.startsBottom
+      ? [["Lowering", `${r.ecc.toFixed(1)} s`, after(r.tEnd)], [ex.closedLabel, `${Math.round(r.closedAngle)}°`, after(r.tStart)],
+         ["Lockout hold", `${r.hold.toFixed(1)} s`, after(r.tEnd)], ["Pressing", `${r.con.toFixed(1)} s`, after(r.tTop ?? r.tEnd)]]
+      : [["Lowering", `${r.ecc.toFixed(1)} s`, after(push ? r.tBottom : r.tEnd)], [ex.closedLabel, `${Math.round(r.closedAngle)}°`, after(r.tBottom)],
+         ["Turnaround", `${r.hold.toFixed(1)} s`, after(r.tEnd)], ["Lifting", `${r.con.toFixed(1)} s`, after(push ? r.tEnd : r.tBottom)]]),
     ["Range", `${Math.round(r.rom)}°`, after(r.tEnd)], ["Speed vs best", `${r.speedLoss > 0 ? "−" : "+"}${Math.abs(Math.round(r.speedLoss))}%`, after(r.tEnd)],
   ];
 }
 function checkKnown(c, r, ex, jump, t) {
   if (!r) return false;
   if (jump) return t >= (["power", "dip"].includes(c.key) ? r.tTakeoff : r.tEnd) - 0.01;
+  if (ex.startsBottom) return t >= (c.key === "closed" ? r.tStart : r.tEnd) - 0.01;   // press first, then lower
   if (ex.type === "push" && ["ecc", "closed"].includes(c.key)) return t >= r.tBottom - 0.01;
   return t >= r.tEnd - 0.01;
 }
@@ -295,13 +300,16 @@ function cueFor(st) {
   const lowering = ph === "eccentric", lifting = ph === "concentric";
   if (lowering) return chk("ecc") === "ok" ? ["Controlled lowering", K.lime] : [`Slow it down: ${target} s+ on the way down`, K.pink];
   if (ph === "closed") {
+    if (ex.startsBottom) return ["Reset at the shoulders, brace", K.cyan];
     if (push) return r.hitch >= 10 ? ["Hold still at the bottom, no bounce", C.orange] : ["Own the stretch", K.lime];
     return r.hold < 0.3 ? ["Squeeze and hold for a beat", C.orange] : ["Squeeze!", K.lime];
   }
   if (lifting) {
     if (result.meta.kneeTrack && (cur.kneeRatio ?? 1) < 0.9) return ["Knees out over your toes", C.orange];
+    if (ex.startsBottom && (cur.lean ?? 0) > 12) return ["Ribs down: don't lean back", C.orange];
     return [push ? "Drive up hard" : "Pull hard", K.lime];
   }
+  if (ex.startsBottom) return chk("open") === "ok" ? ["Stacked: bar over mid-foot", K.lime] : ["Lock it out: biceps by your ears", C.orange];
   return [push ? "Full lockout, then lower slowly" : "Full stretch, then pull", K.cyan];
 }
 
@@ -328,7 +336,7 @@ function drawCoachPanel(ctx, x0, PW, CH, st) {
   text(ctx, `${viewTxt}  ·  ${word} ${started ? curRep : 0} of ${reps.length}  ·  ${info.loadText || ""}`, X, 118 * u, font(400, 21 * u), C.grey);
   // phase tabs
   let y = 146 * u;
-  const tabs = tabsFor(result.meta.type), tw = (XR - X - 18 * u) / 4;
+  const tabs = tabsFor(result.meta.type, EXERCISES[result.meta.exercise]?.startsBottom), tw = (XR - X - 18 * u) / 4;
   tabs.forEach(([key, name], j) => {
     const bx = X + j * (tw + 6 * u), on = inSet && key === cur.phase;
     ctx.fillStyle = on ? K.cyan : "rgba(255,255,255,.08)"; ctx.fillRect(bx, y, tw, 46 * u);

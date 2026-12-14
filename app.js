@@ -1,10 +1,10 @@
 // LiftLens UI controller
-import { EXERCISES } from "./exercises.js?v=9";
-import { analyze } from "./analysis.js?v=9";
-import { trackVideo, loadModel } from "./pose.js?v=9";
-import { timeline, tempoChart, romChart, speedChart, progressChart, barChart, COLORS } from "./charts.js?v=9";
-import { analyzeJumps } from "./jumps.js?v=9";
-import { drawFrame, drawSummary, exportVideo, canvasSize, pickLayout } from "./overlay.js?v=9";
+import { EXERCISES } from "./exercises.js?v=10";
+import { analyze } from "./analysis.js?v=10";
+import { trackVideo, loadModel } from "./pose.js?v=10";
+import { timeline, tempoChart, romChart, speedChart, progressChart, barChart, COLORS } from "./charts.js?v=10";
+import { analyzeJumps } from "./jumps.js?v=10";
+import { drawFrame, drawSummary, exportVideo, canvasSize, pickLayout } from "./overlay.js?v=10";
 
 const $ = (id) => document.getElementById(id);
 const STORE = "liftlens.sessions.v1", PREFS = "liftlens.prefs.v1";
@@ -24,7 +24,7 @@ const localDate = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart
 $("date").value = localDate(new Date());
 
 const isJump = (k) => EXERCISES[k]?.type === "jump";
-const syncForm = () => { $("ecc-wrap").hidden = isJump(exSel.value); };
+const syncForm = () => { $("ecc-wrap").hidden = isJump(exSel.value); $("other-wrap").hidden = exSel.value !== "other"; };
 exSel.addEventListener("change", syncForm); syncForm();
 const DEFAULT_HTML = Object.fromEntries(["tl-desc", "c2-title", "c2-desc", "c3-title", "c3-desc", "c4-title", "c4-desc", "checks-legend"].map((id) => [id, $(id).innerHTML]));
 const setHTML = (id, html) => { $(id).innerHTML = html; };   // static strings only
@@ -32,7 +32,7 @@ const setHTML = (id, html) => { $(id).innerHTML = html; };   // static strings o
 document.querySelectorAll(".tab").forEach((b) => b.addEventListener("click", () => showView(b.dataset.view)));
 function showView(v) {
   const isJump = (k) => EXERCISES[k]?.type === "jump";
-const syncForm = () => { $("ecc-wrap").hidden = isJump(exSel.value); };
+const syncForm = () => { $("ecc-wrap").hidden = isJump(exSel.value); $("other-wrap").hidden = exSel.value !== "other"; };
 exSel.addEventListener("change", syncForm); syncForm();
 const DEFAULT_HTML = Object.fromEntries(["tl-desc", "c2-title", "c2-desc", "c3-title", "c3-desc", "c4-title", "c4-desc", "checks-legend"].map((id) => [id, $(id).innerHTML]));
 const setHTML = (id, html) => { $(id).innerHTML = html; };   // static strings only
@@ -91,7 +91,7 @@ async function run() {
     const fps = fast || video.duration > 90 ? 15 : 30;
     const t0 = performance.now();
     state.track = await trackVideo(video, {
-      fps, fast, signal: state.abort.signal, container: $("track-view"),
+      fps, fast, signal: state.abort.signal, container: $("track-view"), file: state.file,
       onProgress: (p, n, msg) => {
         if (msg) return setProgress(0.03, msg);
         const el = (performance.now() - t0) / 1000, left = p > 0.03 ? el / p - el : NaN;
@@ -155,7 +155,7 @@ function setProgress(p, msg) { $("prog-bar").style.width = `${Math.round(p * 100
 
 function runAnalysis(trim = {}) {
   const tr = state.track;
-  const opts = { exercise: exSel.value, width: tr.width, height: tr.height, eccTarget: parseFloat($("ecc").value) || 2.5, ...trim };
+  const opts = { exercise: exSel.value, width: tr.width, height: tr.height, eccTarget: parseFloat($("ecc").value) || 2.5, name: $("other-name").value.trim(), ...trim };
   let res;
   if (isJump(exSel.value)) {
     const fr = tr.frames.filter((f) => (!Number.isFinite(trim.start) || f.t >= trim.start) && (!Number.isFinite(trim.end) || f.t <= trim.end));
@@ -195,7 +195,8 @@ function renderResults() {
   $("score-arc").style.stroke = score >= 85 ? "var(--green)" : score >= 70 ? "var(--orange)" : "var(--red)";
   $("res-eyebrow").textContent = `${$("date").value} · ${info.loadText}`;
   $("res-title").textContent = `${ex.name}: ${s.reps} rep${s.reps === 1 ? "" : "s"}`;
-  $("res-sub").textContent = s.reps ? `Average form score ${score}/100 · ${ex.muscles}${r.meta.view === "front" ? " · filmed from the front" : ""}` : "No clear reps found. Check the exercise and filming angle.";
+  const auto = r.meta.auto ? ` · auto-detected: ${r.meta.auto.joint.toLowerCase()} angle, ${r.meta.auto.type === "push" ? "pushing" : "pulling"} movement` : ` · ${ex.muscles}`;
+  $("res-sub").textContent = s.reps ? `Average form score ${score}/100${auto}${r.meta.view === "front" ? " · filmed from the front" : ""}` : "No clear reps found. Check the exercise and filming angle.";
   const good = (ok) => (ok ? "var(--green)" : "var(--orange)");
   $("kpis").replaceChildren(...(s.reps ? [
     kpi("Reps", s.reps, "", `${Math.round(s.setTime)} s set`),
@@ -386,7 +387,7 @@ $("save").addEventListener("click", () => {
   const r = state.result, info = loadInfo();
   const sessions = store.get(STORE, []);
   const sess = {
-    id: Date.now().toString(36), date: $("date").value, exercise: r.meta.exercise, load: info.load, unit: info.unit,
+    id: Date.now().toString(36), date: $("date").value, exercise: r.meta.exercise, name: r.meta.name, load: info.load, unit: info.unit,
     eccTarget: r.meta.eccTarget, video: state.file?.name || "", ...r.summary,
     reps: r.summary.reps, repData: r.reps.map(({ _i, checks, ...rest }) => ({ ...rest, checks: checks.map((c) => c.status) })),
   };
@@ -427,7 +428,7 @@ function renderHistory() {
   for (const s of [...sessions].reverse()) {
     const tr = tb.insertRow();
     const fx = (v, d = 0) => (Number.isFinite(v) ? v.toFixed(d) : "–");
-    for (const v of [s.date, EXERCISES[s.exercise]?.name || s.exercise, s.load ? `${s.load} ${s.unit}` : "BW", s.reps, s.avgScore, fx(s.avgRom), fx(s.avgEcc, 1), fx(s.tut)]) tr.insertCell().textContent = v ?? "–";
+    for (const v of [s.date, (s.exercise === "other" && s.name) || EXERCISES[s.exercise]?.name || s.exercise, s.load ? `${s.load} ${s.unit}` : "BW", s.reps, s.avgScore, fx(s.avgRom), fx(s.avgEcc, 1), fx(s.tut)]) tr.insertCell().textContent = v ?? "–";
     const del = document.createElement("button"); del.className = "del"; del.textContent = "✕"; del.title = "Delete session";
     del.addEventListener("click", () => { if (!del.dataset.armed) { del.dataset.armed = 1; del.textContent = "Delete?"; return; } store.set(STORE, store.get(STORE, []).filter((x) => x.id !== s.id)); renderHistory(); });
     tr.insertCell().appendChild(del);

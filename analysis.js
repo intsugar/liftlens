@@ -1,6 +1,6 @@
 // Turns per-frame pose landmarks into reps, phases, angles, speeds, scores and coach notes.
 // Pure functions: no DOM. Works in the browser and in Node (for testing).
-import { EXERCISES, LM } from "./exercises.js?v=9";
+import { EXERCISES, LM } from "./exercises.js?v=10";
 
 const BAND = 0.07;      // within 7% of a rep's range counts as "at the end" of that range
 const MIN_VIS = 0.45;   // landmark visibility below this is treated as missing
@@ -75,6 +75,7 @@ export function findMinima(a, prominence, distance, lo = 0, hi = a.length - 1) {
   return kept.map((k) => k.i).sort((x, y) => x - y);
 }
 
+const argmin = (a, lo, hi) => { let b = lo; for (let i = lo; i <= hi; i++) if (a[i] < a[b]) b = i; return b; };
 const argmax = (a, lo, hi) => { let b = lo; for (let i = lo; i <= hi; i++) if (a[i] > a[b]) b = i; return b; };
 
 // Which way the camera faces the body, from the 3D shoulder and hip lines:
@@ -96,7 +97,63 @@ export function cameraView(frames, W, H) {
  * frames: [{t, lm: [[x,y,z,vis]x33] | null, wlm: [[x,y,z]x33] | null}]  (lm normalized 0..1)
  * opts: {exercise, width, height, eccTarget=2.5, start, end, angleMode: "3d"|"2d"}
  */
+// "Other": choose the joint with the biggest range, and push vs pull from how the moving body part
+// travels as that joint closes (load goes down as it closes = push, e.g. squat; goes up = pull, e.g. curl).
+const OTHER_CHAINS = {
+  Elbow: { joints: ["shoulder", "elbow", "wrist"], ruler: ["shoulder", "elbow"] },
+  Shoulder: { joints: ["elbow", "shoulder", "hip"], ruler: ["shoulder", "elbow"] },
+  Knee: { joints: ["hip", "knee", "ankle"], ruler: ["hip", "knee"] },
+  Hip: { joints: ["shoulder", "hip", "knee"], ruler: ["hip", "knee"] },
+};
+function resolveOther(frames, W, H, name) {
+  const ex = EXERCISES.other;
+  const vis = (side, j) => mean(frames.map((f) => (f.lm ? f.lm[LM[side][j]][3] : NaN)));
+  const side = ["left", "right"].reduce((a, b) => (mean(["shoulder", "elbow", "hip", "knee"].map((j) => vis(b, j))) > mean(["shoulder", "elbow", "hip", "knee"].map((j) => vis(a, j))) ? b : a));
+  const pt = (j) => {
+    const ok = (f) => f.lm && f.lm[LM[side][j]][3] >= MIN_VIS;
+    const xs = interp(frames.map((f) => (ok(f) ? f.lm[LM[side][j]][0] * W : NaN)));
+    const ys = interp(frames.map((f) => (ok(f) ? f.lm[LM[side][j]][1] * H : NaN)));
+    return xs.map((x, i) => [x, ys[i]]);
+  };
+  const cache = {}; const P = (j) => (cache[j] ??= pt(j));
+  // the body part that moves most up and down is the "load"
+  const cands = ["wrist", "hip", "shoulder", "ankle"].filter((j) => vis(side, j) >= 0.5)
+    .map((j) => { const y = P(j).map((p) => p[1]); return { j, y, r: quantile(y, 0.95) - quantile(y, 0.05) }; });
+  const load = cands.reduce((a, b) => (b.r > a.r ? b : a));
+  const corr = (a, b) => {
+    const ma = mean(a), mb = mean(b); let c = 0, va = 0, vb = 0;
+    a.forEach((v, i) => { if (Number.isFinite(v) && Number.isFinite(b[i])) { c += (v - ma) * (b[i] - mb); va += (v - ma) ** 2; vb += (b[i] - mb) ** 2; } });
+    return c / Math.sqrt(va * vb || 1);
+  };
+  // the joint that drives the movement: big range AND moving in step with the load
+  let best = null;
+  for (const [angleName, c] of Object.entries(OTHER_CHAINS)) {
+    if (c.joints.some((j) => vis(side, j) < 0.5)) continue;
+    const [a, b, cc] = c.joints.map(P);
+    const ang = savgol(interp(a.map((_, i) => angleAt(a[i], b[i], cc[i]))), 4);
+    const range = quantile(ang, 0.95) - quantile(ang, 0.05), k = corr(ang, load.y);
+    const score = range * Math.abs(k);
+    if (!best || score > best.score) best = { angleName, c, ang, range, k, score };
+  }
+  if (!best) throw new Error("Couldn't see enough of your body to work out the exercise. Film from the side with your whole body in frame.");
+  const cov = best.k;
+  const push = cov < 0;   // image y grows downward: angle closing while the load goes down -> push
+  const lo = quantile(best.ang, 0.05), hi = quantile(best.ang, 0.95);
+  // a push lift that starts at the bottom (like a press from the shoulders) counts press-then-lower
+  const firstBand = best.ang.find((v) => v <= lo + 0.25 * (hi - lo) || v >= hi - 0.25 * (hi - lo));
+  const upper = best.angleName === "Elbow" || best.angleName === "Shoulder";
+  const startsBottom = upper && push && firstBand !== undefined && firstBand <= lo + 0.25 * (hi - lo);
+  Object.assign(ex, {
+    startsBottom, sideAngle: startsBottom ? "2d" : undefined,   // presses from the shoulders go overhead: 2D reads that better
+    name: name || "Other exercise", joints: best.c.joints, ruler: best.c.ruler, angleName: best.angleName,
+    type: push ? "push" : "pull", track: load.j, closed: Math.round(lo + 5), open: Math.round(hi - 8),
+    closedLabel: push ? "Bottom" : "Squeeze", openLabel: push ? "Top" : "Stretch",
+  });
+  return ex;
+}
+
 export function analyze(frames, opts) {
+  if (opts.exercise === "other") resolveOther(frames, opts.width, opts.height, opts.name);
   const ex = EXERCISES[opts.exercise];
   if (!ex) throw new Error("Unknown exercise " + opts.exercise);
   const W = opts.width, H = opts.height, eccTarget = opts.eccTarget ?? 2.5;
@@ -149,7 +206,7 @@ export function analyze(frames, opts) {
     });
     angle = sm(t.map((_, i) => mean([sides[0][i], sides[1][i]])));
   } else {
-    const P = mode === "3d" ? P3 : P2;
+    const P = (ex.sideAngle || mode) === "3d" ? P3 : P2;
     angle = sm(t.map((_, i) => angleAt(P[ja][i], P[jb][i], P[jc][i])));
   }
   const P = mode === "3d" ? P3 : P2;
@@ -191,52 +248,76 @@ export function analyze(frames, opts) {
   const seg = angle.slice(lo, hi + 1);
   const range = quantile(seg, 0.95) - quantile(seg, 0.05);
   const prom = Math.max(ex.minRom || 20, 0.35 * range);
-  const bots = findMinima(angle, prom, Math.round(fps * 0.8), lo, hi);
-
+  const fromBottom = !!ex.startsBottom;   // e.g. overhead press: each rep = press up, then lower
   let reps = [];
-  bots.forEach((b, k) => {
-    const a0 = k ? bots[k - 1] : Math.max(lo, b - Math.round(fps * 5));
-    const a1 = k + 1 < bots.length ? bots[k + 1] : Math.min(hi, b + Math.round(fps * 5));
-    const t0 = argmax(angle, a0, b), t1 = argmax(angle, b, a1);
-    reps.push({ b, t0, t1, romDown: angle[t0] - angle[b], romUp: angle[t1] - angle[b] });
-  });
+  if (fromBottom) {
+    const tops = findMinima(angle.map((v) => -v), prom, Math.round(fps * 0.8), lo, hi);
+    tops.forEach((p, k) => {
+      const a0 = k ? tops[k - 1] : Math.max(lo, p - Math.round(fps * 5));
+      const a1 = k + 1 < tops.length ? tops[k + 1] : Math.min(hi, p + Math.round(fps * 5));
+      const b0 = argmin(angle, a0, p), b1 = argmin(angle, p, a1);
+      reps.push({ p, b0, b1, b: b0, romDown: angle[p] - angle[b1], romUp: angle[p] - angle[b0] });
+    });
+  } else {
+    const bots = findMinima(angle, prom, Math.round(fps * 0.8), lo, hi);
+    bots.forEach((b, k) => {
+      const a0 = k ? bots[k - 1] : Math.max(lo, b - Math.round(fps * 5));
+      const a1 = k + 1 < bots.length ? bots[k + 1] : Math.min(hi, b + Math.round(fps * 5));
+      const t0 = argmax(angle, a0, b), t1 = argmax(angle, b, a1);
+      reps.push({ b, t0, t1, romDown: angle[t0] - angle[b], romUp: angle[t1] - angle[b] });
+    });
+  }
   const medRom = median(reps.map((r) => Math.max(r.romDown, r.romUp)));
   reps = reps.filter((r) => Math.max(r.romDown, r.romUp) >= 0.5 * medRom && Math.min(r.romDown, r.romUp) >= 0.25 * medRom);
 
-  const phase = new Array(n).fill("open");
+  const phase = new Array(n).fill(fromBottom ? "closed" : "open");   // between reps: at the rack vs locked out
   const out = reps.map((r, k) => {
-    const { b, t0, t1 } = r;
-    const bot = angle[b], top0 = angle[t0], top1 = angle[t1];
-    const rom = top0 - bot, romU = top1 - bot;
-    const tb0 = top0 - BAND * rom, tb1 = top1 - BAND * romU, bb = bot + BAND * Math.min(rom, romU);
-    // closing phase: last sample still near the start top -> first sample near the bottom
-    let cs = t0; for (let i = t0; i <= b; i++) if (angle[i] >= tb0) cs = i;
-    let ce = cs; while (ce < b && angle[ce] > bb) ce++;
-    // opening phase: last sample near the bottom -> first sample near the end top
-    let os = b; for (let i = b; i <= t1; i++) if (angle[i] <= bb) os = i + 1;
-    os = Math.min(os, t1);
-    let oe = os; while (oe < t1 && angle[oe] < tb1) oe++;
-    const closeT = t[ce] - t[cs], holdT = t[os] - t[ce], openT = t[oe] - t[os];
-    let hitch = 0; for (let i = ce; i <= os; i++) hitch = Math.max(hitch, angle[i] - bot);
+    let b = r.b, bot, top0, top1, rom, romU, cs, ce, os, oe, s0, e0, holdT, hitch = 0;
+    if (fromBottom) {
+      // press: last sample near the start bottom -> first near the top; lower: last near the top -> first near the end bottom
+      const { p, b0, b1 } = r, top = angle[p], bot0 = angle[b0], bot1 = angle[b1];
+      bot = bot0; top0 = top1 = top; rom = top - bot0; romU = top - bot1;
+      const bb0 = bot0 + BAND * rom, bt = top - BAND * Math.min(rom, romU), bb1 = bot1 + BAND * romU;
+      os = b0; for (let i = b0; i <= p; i++) if (angle[i] <= bb0) os = i;
+      oe = os; while (oe < p && angle[oe] < bt) oe++;
+      cs = p; for (let i = p; i <= b1; i++) if (angle[i] >= bt) cs = i;
+      ce = cs; while (ce < b1 && angle[ce] > bb1) ce++;
+      s0 = os; e0 = ce; holdT = t[cs] - t[oe];
+    } else {
+      const { t0, t1 } = r;
+      bot = angle[b]; top0 = angle[t0]; top1 = angle[t1];
+      rom = top0 - bot; romU = top1 - bot;
+      const tb0 = top0 - BAND * rom, tb1 = top1 - BAND * romU, bb = bot + BAND * Math.min(rom, romU);
+      // closing phase: last sample still near the start top -> first sample near the bottom
+      cs = t0; for (let i = t0; i <= b; i++) if (angle[i] >= tb0) cs = i;
+      ce = cs; while (ce < b && angle[ce] > bb) ce++;
+      // opening phase: last sample near the bottom -> first sample near the end top
+      os = b; for (let i = b; i <= t1; i++) if (angle[i] <= bb) os = i + 1;
+      os = Math.min(os, t1);
+      oe = os; while (oe < t1 && angle[oe] < tb1) oe++;
+      s0 = cs; e0 = oe; holdT = t[os] - t[ce];
+      for (let i = ce; i <= os; i++) hitch = Math.max(hitch, angle[i] - bot);
+    }
+    const closeT = t[ce] - t[cs], openT = t[oe] - t[os];
     const push = ex.type === "push";
     const ecc = push ? closeT : openT, con = push ? openT : closeT;
     const [cA, cB] = push ? [os, oe] : [cs, ce];        // concentric sample range
     let path = 0, peak = 0;
     for (let i = cA + 1; i <= cB; i++) path += Math.hypot(tx[i] - tx[i - 1], ty[i] - ty[i - 1]) * mPerPx;
     for (let i = cA; i <= cB; i++) peak = Math.max(peak, speed[i]);
-    let armMax = -Infinity; for (let i = cs; i <= oe; i++) armMax = Math.max(armMax, armTorso[i]);
-    let lineMin = Infinity; for (let i = cs; i <= oe; i++) lineMin = Math.min(lineMin, bodyLine[i]);
+    let armMax = -Infinity; for (let i = s0; i <= e0; i++) armMax = Math.max(armMax, armTorso[i]);
+    let lineMin = Infinity; for (let i = s0; i <= e0; i++) lineMin = Math.min(lineMin, bodyLine[i]);
     return {
-      rep: k + 1, tStart: r1(t[cs]), tBottom: r2(t[b]), tEnd: r2(t[oe]),
+      rep: k + 1, tStart: r1(t[s0]), tBottom: r2(t[b]), tEnd: r2(t[e0]), tTop: fromBottom ? r2(t[oe]) : undefined,
       closedAngle: r1(bot), openAngle: r1(push ? top1 : Math.max(top0, top1)), startAngle: r1(top0), rom: r1(Math.max(rom, romU)),
       ecc: r2(ecc), hold: r2(holdT), con: r2(con), tut: r2(closeT + holdT + openT),
       hitch: r1(hitch), conSpeed: r2(path / Math.max(con, 1e-3)), peakSpeed: r2(peak),
-      armTorso: r1(armMax), lean: r1(lean[b]), bodyLine: r1(lineMin),
+      armTorso: r1(armMax), lean: r1(fromBottom ? Math.max(...lean.slice(os, cs + 1)) : lean[b]), bodyLine: r1(lineMin),
       depthCm: depthCm ? r1(depthCm[b]) : null,
-      conf: r2(mean(conf.slice(cs, oe + 1))),
+      conf: r2(mean(conf.slice(s0, e0 + 1))),
       kneeRatio: kneeRatio ? r2(Math.min(...kneeRatio.slice(Math.max(cs, ce - Math.round(fps * 0.3)), Math.min(oe, os + Math.round(fps * 0.3)) + 1))) : null,
       asym: kneeAsym ? r1(kneeAsym[b]) : null,
-      _i: { cs, ce, os, oe, b },
+      _i: { cs, ce, os, oe, b, s: s0, e: e0 },
     };
   });
   // Keep only the working set. Setup moves (walking in, bending to pick up or put down the weight)
@@ -258,9 +339,10 @@ export function analyze(frames, opts) {
     const { cs, ce, os, oe } = r._i, push = ex.type === "push";
     for (let i = cs; i < ce; i++) phase[i] = push ? "eccentric" : "concentric";
     for (let i = ce; i < os; i++) phase[i] = "closed";
+    for (let i = oe; i < cs; i++) phase[i] = "open";      // top hold of a press-first rep
     for (let i = os; i < oe; i++) phase[i] = push ? "concentric" : "eccentric";
   }
-  out.forEach((r, k) => { r.restAfter = k + 1 < out.length ? r2(t[out[k + 1]._i.cs] - t[r._i.oe]) : null; });
+  out.forEach((r, k) => { r.restAfter = k + 1 < out.length ? r2(t[out[k + 1]._i.s] - t[r._i.e]) : null; });
   const best = Math.max(...out.slice(0, 3).map((r) => r.conSpeed), 0);
   const bestRom = Math.max(...out.map((r) => r.rom), 0);
   const medRomAll = median(out.map((r) => r.rom));
@@ -280,7 +362,9 @@ export function analyze(frames, opts) {
       { key: "ecc", label: "Lowering time", value: `${r.ecc.toFixed(1)} s`, status: eccFrac >= 1 ? "ok" : eccFrac >= 0.6 ? "warn" : "bad", pts: 25 * eccFrac, max: 25 },
       { key: "closed", label: ex.closedLabel, value: `${Math.round(r.closedAngle)}°`, status: closedOk ? "ok" : closedWarn ? "warn" : "bad", pts: closedOk ? 25 : closedWarn ? 15 : 5, max: 25 },
       { key: "open", label: ex.openLabel, value: `${Math.round(r.openAngle)}°`, status: openOk ? "ok" : openWarn ? "warn" : "bad", pts: openOk ? 20 : openWarn ? 12 : 4, max: 20 },
-      push
+      ex.startsBottom
+        ? { key: "ctrl", label: "Torso stays tall", value: `${Math.round(r.lean)}° lean`, status: !(r.lean > 12) ? "ok" : "warn", pts: !(r.lean > 12) ? 15 : 7, max: 15 }
+        : push
         ? { key: "ctrl", label: "No bounce", value: `${Math.round(r.hitch)}°`, status: ctrl ? "ok" : "warn", pts: ctrl ? 15 : 7, max: 15 }
         : { key: "ctrl", label: "Squeeze hold", value: `${r.hold.toFixed(1)} s`, status: ctrl ? "ok" : "warn", pts: ctrl ? 15 : 7, max: 15 },
       { key: "rom", label: "Full range kept", value: `${Math.round(r.rom)}°`, status: romOk ? "ok" : "warn", pts: romOk ? 15 : 7, max: 15 },
@@ -299,8 +383,8 @@ export function analyze(frames, opts) {
 
   // ---------- summary ----------
   const avg = (k) => mean(out.map((r) => r[k]));
-  const setStart = out.length ? t[out[0]._i.cs] : t[lo];
-  const setEnd = out.length ? t[out[out.length - 1]._i.oe] : t[hi];
+  const setStart = out.length ? t[out[0]._i.s] : t[lo];
+  const setEnd = out.length ? t[out[out.length - 1]._i.e] : t[hi];
   const summary = {
     reps: out.length,
     avgRom: r1(avg("rom")), avgClosed: r1(avg("closedAngle")), avgOpen: r1(avg("openAngle")),
@@ -329,7 +413,7 @@ export function analyze(frames, opts) {
   });
 
   return {
-    meta: { exercise: opts.exercise, name: ex.name, side: sideName, view, kneeTrack, fps: r1(fps), mPerPx, eccTarget, angleMode: view === "front" ? "blend" : mode,
+    meta: { exercise: opts.exercise, name: ex.name, auto: ex.other ? { joint: ex.angleName, type: ex.type, track: ex.track, startsBottom: ex.startsBottom } : undefined, side: sideName, view, kneeTrack, fps: r1(fps), mPerPx, eccTarget, angleMode: view === "front" ? "blend" : (ex.sideAngle || mode),
             angleName: ex.angleName, type: ex.type, setStart: r2(setStart), setEnd: r2(setEnd), width: W, height: H },
     reps: out, summary, series, points, notes: coachNotes(ex, out, summary, eccTarget, opts.exercise),
   };

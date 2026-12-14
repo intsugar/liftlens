@@ -19,7 +19,9 @@ Upload a video of one set and get a rep-by-rep breakdown of your lift: range of 
 - One set per video. 1080p at 30 fps is plenty.
 
 ## Supported exercises
-Dips, push-ups, bench press, shoulder press, skull crushers, pull-ups/chin-ups, rows/lat pulldown, biceps curls, squats, dumbbell sumo squats, deadlifts, leg curls, Nordic curls, calf raises, and **box jumps**.
+Dips, push-ups, bench press, overhead/shoulder press, skull crushers, pull-ups/chin-ups, cable rows/lat pulldown, barbell rows (bent-over), biceps curls, squats, dumbbell sumo squats, deadlifts, leg curls, Nordic curls, calf raises, and **box jumps**.
+
+**Other (auto-detect)** covers anything not listed: it picks the joint that drives the movement (elbow, shoulder, knee or hip), works out whether it's a push or a pull, and scores tempo, range and consistency. Depth and lockout targets come from your own set, so they're less strict than for listed exercises.
 
 **Box jumps** get their own analysis: jump count, dip depth, takeoff speed, hip rise, estimated box height, air time, landing softness, how quickly you stick the landing, and (when filmed from the front or behind) whether your knees cave in.
 
@@ -40,6 +42,7 @@ Expect angles to be within roughly 5–10°. That's good for comparing your own 
 | `index.html`, `app.css` | Page and styles |
 | `app.js` | UI: upload, results, player, export, history |
 | `pose.js` | Loads MediaPipe and tracks each frame |
+| `decode.js` | Reads MP4/MOV files directly and decodes them with WebCodecs (faster, and avoids black frames on some phones); mp4box.js from jsDelivr parses the file index |
 | `analysis.js` | Angles, reps, phases, speed, scores, coach notes |
 | `jumps.js` | Box-jump analysis |
 | `exercises.js` | Exercise definitions and targets |

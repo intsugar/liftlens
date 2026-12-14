@@ -6,6 +6,7 @@ const MODELS = {
   full: "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/latest/pose_landmarker_full.task",
   lite: "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/latest/pose_landmarker_lite.task",
 };
+import { canDecode, decodeVideo, drawRotated, openMp4 } from "./decode.js?v=10";
 const MAX_SIDE = 960;            // frames are downscaled to this before tracking (faster, same accuracy)
 
 let fileset = null, landmarker = null, delegate = "GPU", lastTs = 0, variant = "full";
@@ -144,7 +145,7 @@ function resample(raw, duration, fps) {
  * Track every sampled frame of a video.
  * Returns {frames: [{t, lm, wlm}], width, height, duration, failed}
  */
-export async function trackVideo(srcVideo, { fps = 30, fast = false, onProgress = () => {}, signal, container } = {}) {
+export async function trackVideo(srcVideo, { fps = 30, fast = false, onProgress = () => {}, signal, container, file } = {}) {
   // Fast mode keeps the full model (the lite one misses reps) and tracks every other frame instead.
   let lmk = await loadModel("full");
   if (fast) fps = Math.min(fps, 15);
@@ -177,11 +178,13 @@ export async function trackVideo(srcVideo, { fps = 30, fast = false, onProgress 
       let mn = 255, mx = 0; for (let i = 0; i < d.length; i += 4) { const v = d[i] + d[i + 1] + d[i + 2]; mn = Math.min(mn, v); mx = Math.max(mx, v); }
       return mx - mn < 12;
     };
-    // run the model on whatever frame is in `video` right now
-    const detect = async (time) => {
-      if (!(video.videoWidth && video.readyState >= 2)) { empty++; return { t: time, lm: null, wlm: null }; }
-      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-      if (checked++ % 10 === 0 && isBlank()) blank++;
+    const blankErr = () => Object.assign(new Error("blank frames"), { blank: true });
+    // run the model on the picture currently in `canvas`
+    const detectCanvas = async (time) => {
+      // check every frame at first, then every 10th; all-black start = this method doesn't work here, stop now
+      if ((checked < 12 || checked % 10 === 0) && isBlank()) blank++;
+      checked++;
+      if (checked === 12 && blank === 12) throw blankErr();
       try {
         const res = lmk.detectForVideo(canvas, nextTs());
         streak = 0;
@@ -193,32 +196,80 @@ export async function trackVideo(srcVideo, { fps = 30, fast = false, onProgress 
       } catch (e) {
         console.warn("Frame", time.toFixed(2), "failed:", e);
         failed++; streak++;
-        if (streak >= 8) throw new Error("Pose tracking keeps failing on this video. Try re-exporting it as a 1080p H.264 MP4, or use another browser.");
+        if (streak >= 8) throw Object.assign(new Error("Pose tracking keeps failing on this video. Try re-exporting it as a 1080p H.264 MP4, or use another browser."), { fatal: true });
         lmk = await reset(streak >= 3);   // fall back to CPU if the GPU path keeps failing
         return { t: time, lm: null, wlm: null };
       }
     };
+    // from the <video> element (play / seek modes)
+    const detect = async (time) => {
+      if (!(video.videoWidth && video.readyState >= 2)) { empty++; return { t: time, lm: null, wlm: null }; }
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      return detectCanvas(time);
+    };
+    // straight from the file (decode mode): frames are drawn into the visible canvas preview
+    const trackByDecoding = async () => {
+      const out = [];
+      if (container) { canvas.className = "track-preview"; container.replaceChildren(canvas); }
+      await decodeVideo(file, {
+        fps, signal,
+        onFrame: async (frame, t) => {
+          drawRotated(ctx, frame, rot, canvas.width, canvas.height);
+          out.push(await detectCanvas(t));
+          if ((out.length & 7) === 0) await new Promise((res) => setTimeout(res, 0));   // let the page repaint
+        },
+        onProgress: (p) => onProgress(p, out.length),
+      });
+      return out;
+    };
+    // rotation must be known before the first frame is drawn
+    let rot = 0;
 
-    let mode = video.requestVideoFrameCallback ? "play" : "seek";
-    const run = () => (mode === "play" ? trackByPlaying(video, duration, fps, detect, onProgress, signal) : trackBySeeking(video, duration, fps, detect, onProgress, signal));
-    let raw = await run();
+    const modes = [];
+    if (canDecode(file)) modes.push("decode");
+    if (video.requestVideoFrameCallback) modes.push("play");
+    modes.push("seek");
+    const force = new URLSearchParams(location.search).get("track");   // ?track=play|seek|decode (support/testing)
+    if (force && modes.includes(force)) modes.splice(0, modes.length, force);
     const found = (r) => r.filter((f) => f.lm).length / Math.max(1, r.length);
-    // Nobody found? Retry once a different way before giving up:
-    //  - blank frames -> the browser didn't hand us the picture: step through by seeking instead
-    //  - real frames but no person -> the phone's GPU path failed silently: use the CPU
-    if (found(raw) < 0.05 && !signal?.aborted) {
-      const blankFrac = blank / Math.max(1, Math.ceil(checked / 10));
-      if (blankFrac > 0.5 && mode === "play") mode = "seek";
-      else if (delegate === "GPU") lmk = await reset(true);
-      else mode = mode === "play" ? "seek" : "play";
-      console.warn("No pose found; retrying with", mode, delegate);
-      onProgress(0, 0, "Retrying in compatibility mode…");
+    const tried = [];
+    let raw = [], mode = modes[0];
+    for (let m = 0; m < modes.length; m++) {
+      mode = modes[m];
       failed = 0; streak = 0; empty = 0; blank = 0; checked = 0;
-      raw = await run();
+      if (m > 0) onProgress(0, 0, "Retrying in compatibility mode…");
+      if (mode === "decode") {
+        try { rot = (await openMp4(file)).rotation; }
+        catch (e) { tried.push(`decode: ${e.message}`); console.warn("WebCodecs path unavailable:", e); continue; }
+      } else if (container && video.parentNode !== container) { video.className = "track-preview"; container.replaceChildren(video); }
+      try {
+        raw = mode === "decode" ? await trackByDecoding()
+          : mode === "play" ? await trackByPlaying(video, duration, fps, detect, onProgress, signal)
+          : await trackBySeeking(video, duration, fps, detect, onProgress, signal);
+      } catch (e) {
+        if (e.name === "AbortError" || e.fatal) throw e;
+        tried.push(`${mode}: ${e.blank ? "blank" : e.message}`); console.warn(mode, "failed:", e);
+        raw = []; continue;
+      }
+      if (found(raw) >= 0.05) break;
+      const blankFrac = blank / Math.max(1, Math.min(checked, 12) + Math.floor(Math.max(0, checked - 12) / 10));
+      if (blankFrac > 0.5) { tried.push(`${mode}: blank`); raw = []; continue; }
+      // real pictures but nobody found: the phone's GPU path may have failed silently -> CPU, same mode, once
+      if (delegate === "GPU") {
+        tried.push(`${mode}: no pose on GPU`);
+        lmk = await reset(true); failed = 0; streak = 0; empty = 0; blank = 0; checked = 0;
+        onProgress(0, 0, "Retrying on the CPU…");
+        raw = mode === "decode" ? await trackByDecoding()
+          : mode === "play" ? await trackByPlaying(video, duration, fps, detect, onProgress, signal)
+          : await trackBySeeking(video, duration, fps, detect, onProgress, signal);
+      }
+      break;
     }
     const frames = resample(raw, duration, 30);   // always analyse on a 30 fps grid (fast mode interpolates)
-    const diag = `${mode}, ${delegate}, blank ${Math.round((100 * blank) / Math.max(1, Math.ceil(checked / 10)))}%`;
+    const diag = [...tried, `${mode}, ${delegate}`].join("; ");
     if (frames.length && empty / frames.length > 0.5) throw new Error("Most frames of this video couldn't be decoded. Re-export it as a 1080p H.264 MP4 and try again.");
+    if (!raw.length && tried.every((x) => /blank/.test(x))) throw new Error(`This phone's browser won't hand over the video's picture (every frame came back black). Re-export the video as 1080p H.264 (most phone editors can), or record at 1080p 30/60 fps. (Details for support: ${diag})`);
+    if (!raw.length) throw new Error(`Couldn't read frames from this video. Re-export it as a 1080p H.264 MP4 and try again. (Details for support: ${diag})`);
     if (frames.length && frames.every((f) => !f.lm)) throw new Error(`No person was found in the video. Make sure your whole body is in frame and well lit. (Details for support: ${diag})`);
     onProgress(1, frames.length);
     return { frames, width: W0, height: H0, duration, failed, diag };

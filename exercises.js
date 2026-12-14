@@ -28,8 +28,9 @@ export const EXERCISES = {
     closedLabel: "Depth", openLabel: "Lockout",
   },
   ohp: {
-    name: "Shoulder press", joints: ["shoulder", "elbow", "wrist"], angleName: "Elbow", type: "push",
+    name: "Overhead / shoulder press", joints: ["shoulder", "elbow", "wrist"], angleName: "Elbow", type: "push",
     closed: 80, open: 160, track: "wrist", ruler: ["shoulder", "elbow"],
+    startsBottom: true, sideAngle: "2d",   // rep = press then lower; 3D landmarks misread arms overhead
     extras: ["lean"], muscles: "Front & side delts, triceps, upper chest",
     closedLabel: "Depth", openLabel: "Lockout",
   },
@@ -46,9 +47,15 @@ export const EXERCISES = {
     closedLabel: "Top squeeze", openLabel: "Dead hang",
   },
   rows: {
-    name: "Rows / lat pulldown", joints: ["shoulder", "elbow", "wrist"], angleName: "Elbow", type: "pull",
+    name: "Cable rows / lat pulldown", joints: ["shoulder", "elbow", "wrist"], angleName: "Elbow", type: "pull",
     closed: 80, open: 150, track: "wrist", ruler: ["shoulder", "elbow"],
     extras: ["lean"], muscles: "Lats, mid back, rear delts, biceps",
+    closedLabel: "Squeeze", openLabel: "Full stretch",
+  },
+  barbellrows: {
+    name: "Barbell rows (bent-over)", joints: ["shoulder", "elbow", "wrist"], angleName: "Elbow", type: "pull",
+    closed: 85, open: 155, track: "wrist", ruler: ["shoulder", "elbow"],
+    extras: ["lean"], muscles: "Lats, mid back (rhomboids, traps), rear delts, biceps",
     closedLabel: "Squeeze", openLabel: "Full stretch",
   },
   curls: {
@@ -98,6 +105,14 @@ export const EXERCISES = {
     closed: 70, open: 120, track: "ankle", ruler: ["knee", "ankle"], minRom: 12,
     extras: [], muscles: "Calves (gastrocnemius, soleus)",
     closedLabel: "Stretch", openLabel: "Top",
+  },
+  // Anything not listed: the analysis picks the joint that moves most and whether it's a push or a pull,
+  // then fills in these fields (see resolveOther in analysis.js).
+  other: {
+    name: "Other (auto-detect)", joints: ["shoulder", "elbow", "wrist"], angleName: "Joint", type: "push",
+    closed: 0, open: 180, track: "wrist", ruler: ["shoulder", "elbow"], other: true,
+    extras: [], muscles: "Depends on the exercise",
+    closedLabel: "Bottom", openLabel: "Top",
   },
 };
 
