@@ -7,7 +7,7 @@
   <meta name="description" content="Upload a lifting video and get rep-by-rep range of motion, tempo, time under tension, speed and coaching notes. Runs entirely on your device.">
   <meta name="theme-color" content="#0d0d10">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='26' fill='none' stroke='%2334d359' stroke-width='8' stroke-dasharray='120 200' transform='rotate(-90 32 32)'/%3E%3Ccircle cx='32' cy='32' r='8' fill='%23fff'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="app.css?v=17">
+  <link rel="stylesheet" href="app.css?v=19">
 </head>
 <body>
   <header class="top">
@@ -23,7 +23,7 @@
     <section id="view-analyze" class="view">
       <div class="card" id="setup">
         <h1>Analyze a set</h1>
-        <p class="muted">Upload a video of one set. LiftLens tracks your joints, counts reps and measures range, tempo, time under tension and speed. <b>Your video never leaves this device.</b> <span class="small">(The pose library, Google MediaPipe, sends Google anonymous performance metrics, never your video. <a href="https://policies.google.com/privacy" target="_blank" rel="noopener">Google privacy policy</a>.)</span></p>
+        <p class="muted">Upload a video of one set. LiftLens tracks your joints, counts reps and measures range, tempo, time under tension and speed. <b>Your video never leaves this device.</b> <a href="#disclaimer" class="small disc-link">Disclaimer*</a></p>
 
         <label class="drop" id="drop">
           <input type="file" id="file" accept="video/*" hidden>
@@ -183,7 +183,7 @@
     </section>
   </main>
 
-  <footer class="foot muted small">LiftLens runs entirely in your browser. Videos are never uploaded. Google MediaPipe, which does the pose tracking, sends Google anonymous usage and performance metrics (<a href="https://policies.google.com/privacy" target="_blank" rel="noopener">privacy policy</a>). Not medical advice; stop if anything hurts.</footer>
+  <footer class="foot muted small" id="disclaimer">LiftLens runs entirely in your browser. Videos are never uploaded. Google MediaPipe, which does the pose tracking, sends Google anonymous usage and performance metrics (<a href="https://policies.google.com/privacy" target="_blank" rel="noopener">privacy policy</a>). Not medical advice; stop if anything hurts.</footer>
   <script type="module" src="app.js?v=17"></script>
 </body>
 </html>

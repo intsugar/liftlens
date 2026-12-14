@@ -131,3 +131,13 @@ a { color: var(--green); }
 .toggle.fast { display: flex; flex-direction: row; align-items: flex-start; gap: 10px; margin: 0 0 12px; color: var(--muted); font-size: 14px; line-height: 1.4; }
 .toggle.fast input { width: 20px; height: 20px; margin-top: 1px; flex: none; accent-color: var(--green); }
 .toggle.fast b { color: var(--fg); }
+
+/* "Disclaimer*" link scrolls smoothly to the footer and briefly highlights it */
+html { scroll-behavior: smooth; }
+#disclaimer { scroll-margin-top: 80px; transition: color .4s; }
+#disclaimer:target { color: #fff; }
+.disc-link { color: var(--muted); text-decoration: underline; }
+/* Fast mode description wraps instead of running off the screen */
+.toggle.fast { white-space: normal; align-items: flex-start; }
+.toggle.fast input { flex: none; margin-top: 3px; }
+.toggle.fast span { flex: 1; min-width: 0; }
