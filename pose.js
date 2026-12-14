@@ -6,7 +6,7 @@ const MODELS = {
   full: "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/latest/pose_landmarker_full.task",
   lite: "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/latest/pose_landmarker_lite.task",
 };
-import { canDecode, decodeVideo, drawRotated, openMp4 } from "./decode.js?v=10";
+import { canDecode, decodeVideo, drawRotated, openMp4 } from "./decode.js?v=11";
 const MAX_SIDE = 960;            // frames are downscaled to this before tracking (faster, same accuracy)
 
 let fileset = null, landmarker = null, delegate = "GPU", lastTs = 0, variant = "full";
@@ -120,6 +120,26 @@ async function trackBySeeking(video, duration, fps, detect, onProgress, signal) 
   return out;
 }
 
+// Copies a video frame through WebGL (the path the pose model itself uses), for browsers whose
+// 2D canvas returns black frames from video.
+function makeGlCopier(w, h) {
+  const c = document.createElement("canvas"); c.width = w; c.height = h;
+  const g = c.getContext("webgl", { preserveDrawingBuffer: true, premultipliedAlpha: false });
+  if (!g) throw new Error("no WebGL");
+  const sh = (type, src) => { const s = g.createShader(type); g.shaderSource(s, src); g.compileShader(s); return s; };
+  const p = g.createProgram();
+  g.attachShader(p, sh(g.VERTEX_SHADER, "attribute vec2 a;varying vec2 v;void main(){v=vec2((a.x+1.)/2.,(1.-a.y)/2.);gl_Position=vec4(a,0.,1.);}"));
+  g.attachShader(p, sh(g.FRAGMENT_SHADER, "precision mediump float;varying vec2 v;uniform sampler2D t;void main(){gl_FragColor=texture2D(t,v);}"));
+  g.linkProgram(p); g.useProgram(p);
+  const b = g.createBuffer(); g.bindBuffer(g.ARRAY_BUFFER, b);
+  g.bufferData(g.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), g.STATIC_DRAW);
+  const loc = g.getAttribLocation(p, "a"); g.enableVertexAttribArray(loc); g.vertexAttribPointer(loc, 2, g.FLOAT, false, 0, 0);
+  const tex = g.createTexture(); g.bindTexture(g.TEXTURE_2D, tex);
+  for (const [k, v] of [[g.TEXTURE_MIN_FILTER, g.LINEAR], [g.TEXTURE_MAG_FILTER, g.LINEAR], [g.TEXTURE_WRAP_S, g.CLAMP_TO_EDGE], [g.TEXTURE_WRAP_T, g.CLAMP_TO_EDGE]]) g.texParameteri(g.TEXTURE_2D, k, v);
+  g.viewport(0, 0, w, h);
+  return { canvas: c, copy: (video) => { g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, g.RGBA, g.UNSIGNED_BYTE, video); g.drawArrays(g.TRIANGLE_STRIP, 0, 4); } };
+}
+
 // Put frames on an even time grid (what the analysis expects), interpolating between captured frames.
 function resample(raw, duration, fps) {
   raw = raw.filter((f) => Number.isFinite(f.t)).sort((a, b) => a.t - b.t);
@@ -172,11 +192,20 @@ export async function trackVideo(srcVideo, { fps = 30, fast = false, onProgress 
     let failed = 0, streak = 0, empty = 0, blank = 0, checked = 0;
     const probe = document.createElement("canvas"); probe.width = probe.height = 16;
     const pctx = probe.getContext("2d", { willReadFrequently: true });
-    const isBlank = () => {   // a frame that drew as solid black/one colour = the browser gave us nothing
+    // A frame that drew as solid black (or fully transparent) = the browser gave us nothing.
+    // Only dark frames count: privacy protections (e.g. Firefox anti-fingerprinting) can make pixel reads
+    // come back as flat white even though the picture is fine, and that must not stop the tracking.
+    let unreadable = 0;
+    const isBlank = () => {
+      pctx.clearRect(0, 0, 16, 16);
       pctx.drawImage(canvas, 0, 0, 16, 16);
-      const d = pctx.getImageData(0, 0, 16, 16).data;
-      let mn = 255, mx = 0; for (let i = 0; i < d.length; i += 4) { const v = d[i] + d[i + 1] + d[i + 2]; mn = Math.min(mn, v); mx = Math.max(mx, v); }
-      return mx - mn < 12;
+      let d;
+      try { d = pctx.getImageData(0, 0, 16, 16).data; } catch (_) { unreadable++; return false; }
+      let mn = 765, mx = 0, sum = 0, alpha = 0;
+      for (let i = 0; i < d.length; i += 4) { const v = d[i] + d[i + 1] + d[i + 2]; mn = Math.min(mn, v); mx = Math.max(mx, v); sum += v; alpha += d[i + 3]; }
+      const flat = mx - mn < 12, dark = sum / 256 < 60 || alpha / 256 < 10;
+      if (flat && !dark) unreadable++;
+      return flat && dark;
     };
     const blankErr = () => Object.assign(new Error("blank frames"), { blank: true });
     // run the model on the picture currently in `canvas`
@@ -202,9 +231,31 @@ export async function trackVideo(srcVideo, { fps = 30, fast = false, onProgress 
       }
     };
     // from the <video> element (play / seek modes)
+    // Ways to copy the current video frame into the canvas. Some phone browsers return black from one
+    // and a real picture from another, so on black frames we try the others and keep the first that works.
+    let gl = null;
+    const grabbers = {
+      draw: async () => { ctx.drawImage(video, 0, 0, canvas.width, canvas.height); },
+      bitmap: async () => {
+        const bm = await createImageBitmap(video, { resizeWidth: canvas.width, resizeHeight: canvas.height });
+        ctx.drawImage(bm, 0, 0); bm.close?.();
+      },
+      webgl: async () => {
+        gl ??= makeGlCopier(canvas.width, canvas.height);
+        gl.copy(video); ctx.drawImage(gl.canvas, 0, 0, canvas.width, canvas.height);
+      },
+    };
+    let grab = "draw";
     const detect = async (time) => {
       if (!(video.videoWidth && video.readyState >= 2)) { empty++; return { t: time, lm: null, wlm: null }; }
-      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      await grabbers[grab]();
+      if (checked < 12 && isBlank()) {
+        for (const g of Object.keys(grabbers)) {
+          if (g === grab) continue;
+          try { await grabbers[g](); if (!isBlank()) { console.warn("Frame grab: switching to", g); grab = g; break; } }
+          catch (e) { console.warn("Frame grab", g, "failed:", e); }
+        }
+      }
       return detectCanvas(time);
     };
     // straight from the file (decode mode): frames are drawn into the visible canvas preview
@@ -266,9 +317,12 @@ export async function trackVideo(srcVideo, { fps = 30, fast = false, onProgress 
       break;
     }
     const frames = resample(raw, duration, 30);   // always analyse on a 30 fps grid (fast mode interpolates)
-    const diag = [...tried, `${mode}, ${delegate}`].join("; ");
+    const diag = [...tried, `${mode}, ${delegate}, grab ${grab}${unreadable ? ", pixels unreadable" : ""}`].join("; ");
     if (frames.length && empty / frames.length > 0.5) throw new Error("Most frames of this video couldn't be decoded. Re-export it as a 1080p H.264 MP4 and try again.");
-    if (!raw.length && tried.every((x) => /blank/.test(x))) throw new Error(`This phone's browser won't hand over the video's picture (every frame came back black). Re-export the video as 1080p H.264 (most phone editors can), or record at 1080p 30/60 fps. (Details for support: ${diag})`);
+    const ff = /Firefox/i.test(navigator.userAgent);
+    if (!raw.length && tried.every((x) => /blank/.test(x))) throw new Error(ff
+      ? `Firefox on this device won't hand the video's picture to the app (every frame came back black). Please open LiftLens in Chrome instead. (Details for support: ${diag})`
+      : `This browser won't hand over the video's picture (every frame came back black). Try Chrome, or re-export the video as 1080p H.264. (Details for support: ${diag})`);
     if (!raw.length) throw new Error(`Couldn't read frames from this video. Re-export it as a 1080p H.264 MP4 and try again. (Details for support: ${diag})`);
     if (frames.length && frames.every((f) => !f.lm)) throw new Error(`No person was found in the video. Make sure your whole body is in frame and well lit. (Details for support: ${diag})`);
     onProgress(1, frames.length);
