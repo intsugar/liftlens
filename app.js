@@ -1,10 +1,10 @@
 // LiftLens UI controller
-import { EXERCISES } from "./exercises.js?v=24";
-import { analyze } from "./analysis.js?v=24";
-import { trackVideo, loadModel } from "./pose.js?v=24";
-import { timeline, tempoChart, romChart, speedChart, progressChart, barChart, COLORS } from "./charts.js?v=24";
-import { analyzeJumps } from "./jumps.js?v=24";
-import { drawFrame, drawBare, drawSummary, exportVideo, exportSnapshot, canvasSize, pickLayout, MAX_TALL, PANEL_BELOW } from "./overlay.js?v=24";
+import { EXERCISES } from "./exercises.js?v=28";
+import { analyze } from "./analysis.js?v=28";
+import { trackVideo, loadModel } from "./pose.js?v=28";
+import { timeline, tempoChart, romChart, speedChart, progressChart, barChart, COLORS } from "./charts.js?v=28";
+import { analyzeJumps } from "./jumps.js?v=28";
+import { drawFrame, drawBare, drawSummary, exportVideo, exportSnapshot, canvasSize, pickLayout, MAX_TALL, PANEL_BELOW } from "./overlay.js?v=28";
 
 const $ = (id) => document.getElementById(id);
 const STORE = "liftlens.sessions.v1", PREFS = "liftlens.prefs.v1";
@@ -22,6 +22,7 @@ exSel.value = prefs.exercise || "dips"; $("unit").value = prefs.unit || "lb"; $(
 $("fast").checked = prefs.fast ?? /Android|iPhone|iPad/i.test(navigator.userAgent);   // default on for phones
 const localDate = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 $("date").value = localDate(new Date());
+$("year").textContent = new Date().getFullYear();
 
 $("ff-note").hidden = !/Firefox/i.test(navigator.userAgent) || !/Android|Mobile/i.test(navigator.userAgent);
 const isJump = (k) => EXERCISES[k]?.type === "jump";
