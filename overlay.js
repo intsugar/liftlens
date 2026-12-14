@@ -1,6 +1,6 @@
 // Draws the analysis overlay (skeleton, angle arc, header, glass stats panel, live graph)
 // on a canvas over the video, and the end-of-set summary card. Also exports the result as a video.
-import { EXERCISES } from "./exercises.js?v=13";
+import { EXERCISES } from "./exercises.js?v=14";
 
 const C = { green: "#34d359", blue: "#409fff", yellow: "#ffcc00", purple: "#bf78ff", orange: "#ff9f0a", red: "#ff5046", grey: "#a0a0a8", white: "#fff" };
 const FONT = "Inter, ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
@@ -11,6 +11,36 @@ const supportsFilter = (() => { try { const c = document.createElement("canvas")
 //  "side":  video on the left, a tall coach panel on the right (wide screens with portrait videos)
 const PANEL_RATIO = 0.34;   // side panel width as a share of the canvas height
 // boxAspect: width/height of the space the canvas is shown in; the side panel widens to fill it
+// Tallest video shape shown in the phone layout (height / width): 3:5. Taller video is cropped top/bottom,
+// keeping the lifter (head to feet) in view.
+const MAX_TALL = 5 / 3;
+// Vertical crop for the phone layout, in analysis pixels: fixed for the whole video (no panning),
+// placed so the feet are always in, then centred on the body when there's room.
+function cropTop(result, win) {
+  const Hf = result.meta.height;
+  if (win >= Hf - 1) return 0;
+  result.__crop ??= {};
+  if (result.__crop[win] != null) return result.__crop[win];
+  const s0 = result.meta.setStart, s1 = result.meta.setEnd;
+  const tops = [], bots = [];
+  result.points.forEach((p, i) => {
+    const t = result.series[i]?.t ?? 0;
+    if (t < s0 - 1 || t > s1 + 1) return;
+    const up = ["shoulder", "elbow", "wrist", "left_shoulder", "right_shoulder"].map((n) => p[n]?.[1]).filter(Number.isFinite);
+    const dn = ["foot", "heel", "ankle", "left_foot", "right_foot", "left_ankle", "right_ankle"].map((n) => p[n]?.[1]).filter(Number.isFinite);
+    const torso = p.hip && p.shoulder ? Math.abs(p.hip[1] - p.shoulder[1]) : 0;
+    if (up.length) tops.push(Math.min(...up) - 0.55 * torso);   // leave room for the head
+    if (dn.length) bots.push(Math.max(...dn));
+  });
+  const q = (arr, f) => { const v = arr.slice().sort((x, y) => x - y); return v.length ? v[Math.min(v.length - 1, Math.floor(f * v.length))] : NaN; };
+  const top = q(tops, 0.05), bot = q(bots, 0.95) + 0.03 * Hf;
+  let y0 = Number.isFinite(top) && Number.isFinite(bot)
+    ? (bot - top <= win ? (top + bot) / 2 - win / 2 : bot - win)     // body fits: centre it; else keep the feet
+    : (Hf - win) / 2;
+  y0 = Math.max(0, Math.min(Hf - win, y0));
+  return (result.__crop[win] = y0);
+}
+
 export function canvasSize(videoW, videoH, layout = "below", boxAspect = 0) {
   if (layout === "side") {
     const vh = Math.max(1280, Math.min(1920, Math.round(videoH / 2) * 2));
@@ -20,7 +50,8 @@ export function canvasSize(videoW, videoH, layout = "below", boxAspect = 0) {
     return { w: vw + pw, h: vh, vw, vh, layout };
   }
   const scale = Math.min(1080 / Math.min(videoW, videoH), Math.max(1, 720 / videoW));
-  const w = Math.round((videoW * scale) / 2) * 2, vh = Math.round((videoH * scale) / 2) * 2;
+  const w = Math.round((videoW * scale) / 2) * 2;
+  const vh = Math.round(Math.min(videoH * scale, w * MAX_TALL) / 2) * 2;   // tall phone video is cropped to 3:5
   return { w, h: vh + Math.round((660 * w) / 1080 / 2) * 2, vw: w, vh, layout };
 }
 // which layout fits a player box best
@@ -51,7 +82,8 @@ function glass(ctx, src, x, y, w, h, r, alpha = 0.78) {
   ctx.beginPath(); ctx.roundRect(x, y, w, h, r); ctx.clip();
   if (supportsFilter && src) {
     ctx.filter = `blur(${Math.round(h * 0.05 + 8)}px)`;
-    ctx.drawImage(src, 0, 0, ctx.__vw || ctx.canvas.width, ctx.__vh || ctx.canvas.height);
+    if (ctx.__crop && src.videoWidth) ctx.drawImage(src, 0, ctx.__crop[0], src.videoWidth, ctx.__crop[1], 0, 0, ctx.__vw, ctx.__vh);
+    else ctx.drawImage(src, 0, 0, ctx.__vw || ctx.canvas.width, ctx.__vh || ctx.canvas.height);
     ctx.filter = "none";
   }
   ctx.fillStyle = `rgba(18,18,20,${supportsFilter ? alpha : Math.min(0.9, alpha + 0.1)})`;
@@ -71,15 +103,28 @@ function ring(ctx, cx, cy, r, th, frac, color) {
 }
 
 /** draw one frame. video: HTMLVideoElement (already at time t), result: analysis output */
+// Video only (overlay switched off), same size and crop as drawFrame
+export function drawBare(ctx, video, result) {
+  const side = ctx.canvas.dataset.layout === "side";
+  const CW = ctx.canvas.width, CH = ctx.canvas.height, ar = result.meta.height / result.meta.width;
+  const W = side ? Math.round(CH / ar) : CW, H = side ? CH : Math.round(Math.min(CW * ar, CW * MAX_TALL));
+  const k = W / result.meta.width, cy = side ? 0 : cropTop(result, H / k);
+  ctx.fillStyle = "#0d0d10"; ctx.fillRect(0, 0, CW, CH);
+  ctx.drawImage(video, 0, (cy / result.meta.height) * video.videoHeight, video.videoWidth, (H / k / result.meta.height) * video.videoHeight, 0, 0, W, H);
+}
+
 export function drawFrame(ctx, video, result, t, info) {
   const side = ctx.canvas.dataset.layout === "side";
   const CW = ctx.canvas.width, CH = ctx.canvas.height, ar = result.meta.height / result.meta.width;
   const W = side ? Math.round(CH / ar) : CW;          // video area
-  const H = side ? CH : Math.round(CW * ar);
-  ctx.__vw = W; ctx.__vh = H;
-  ctx.fillStyle = "#0d0d10"; ctx.fillRect(0, 0, CW, CH);
-  ctx.drawImage(video, 0, 0, W, H);
+  const H = side ? CH : Math.round(Math.min(CW * ar, CW * MAX_TALL));
   const k = W / result.meta.width;                    // analysis px -> canvas px
+  const cy = side ? 0 : cropTop(result, H / k);       // analysis px cropped off the top (phone layout)
+  ctx.__vw = W; ctx.__vh = H;
+  ctx.__crop = cy || H < CW * ar - 1 ? [(cy / result.meta.height) * video.videoHeight, (H / k / result.meta.height) * video.videoHeight] : null;
+  ctx.fillStyle = "#0d0d10"; ctx.fillRect(0, 0, CW, CH);
+  if (ctx.__crop) ctx.drawImage(video, 0, ctx.__crop[0], video.videoWidth, ctx.__crop[1], 0, 0, W, H);
+  else ctx.drawImage(video, 0, 0, W, H);
   const u = Math.min(W / 1080, H / 1920) * (W > H ? 1.25 : 1);   // layout unit on the video
   const ex = EXERCISES[result.meta.exercise];
   const s = result.series, i = idxAt(s, t), cur = s[i];
@@ -90,7 +135,7 @@ export function drawFrame(ctx, video, result, t, info) {
   const jump = result.meta.mode === "jump";
 
   // ---- skeleton ----
-  const P = (n) => (pts[n] ? [pts[n][0] * k, pts[n][1] * k] : null);
+  const P = (n) => (pts[n] ? [pts[n][0] * k, (pts[n][1] - cy) * k] : null);
   let [ja, jb, jc] = ex.joints;
   if (jump) [ja, jb, jc] = ["left_hip", "left_knee", "left_ankle"];
   const A = P(ja), B = P(jb), Cc = P(jc);
@@ -99,7 +144,7 @@ export function drawFrame(ctx, video, result, t, info) {
   const j0 = Math.max(0, i - Math.round(result.meta.fps * 0.8));
   for (let j = j0; j <= i; j++) {
     const p = result.points[j][ex.track]; if (!p) continue;
-    const q = [p[0] * k, p[1] * k]; j === j0 ? ctx.moveTo(...q) : ctx.lineTo(...q);
+    const q = [p[0] * k, (p[1] - cy) * k]; j === j0 ? ctx.moveTo(...q) : ctx.lineTo(...q);
   }
   ctx.stroke();
   if (A && B && Cc) {
@@ -110,21 +155,29 @@ export function drawFrame(ctx, video, result, t, info) {
     ctx.strokeStyle = C.green; ctx.lineWidth = Math.max(2, 6 * u); ctx.beginPath(); ctx.arc(B[0], B[1], R, a1, a1 + d, d < 0); ctx.stroke();
   }
   ctx.strokeStyle = "#fff"; ctx.lineWidth = lw; ctx.lineCap = "round";
-  let bones = [[ja, jb], [jb, jc]];
+  // Skeleton: the whole body (arm, torso, leg, foot) so posture is visible on every exercise;
+  // the 2 bones that form the measured angle are drawn thicker.
+  const key = new Set([[ja, jb], [jb, jc]].map((b) => b.slice().sort().join("|")));
+  let bones = [["shoulder", "elbow"], ["elbow", "wrist"], ["shoulder", "hip"], ["hip", "knee"], ["knee", "ankle"],
+               ["ankle", "heel"], ["heel", "foot"], ["ankle", "foot"]];
   if (jump) {
-    bones = [["left_shoulder", "right_shoulder"], ["left_hip", "right_hip"], ["left_shoulder", "left_hip"], ["right_shoulder", "right_hip"],
-             ["left_hip", "left_knee"], ["left_knee", "left_ankle"], ["right_hip", "right_knee"], ["right_knee", "right_ankle"]];
-  } else if (!bones.some(([p, q]) => (p === "shoulder" && q === "hip") || (q === "shoulder" && p === "hip"))) bones.push(["shoulder", "hip"]);
+    bones = [["left_shoulder", "right_shoulder"], ["left_hip", "right_hip"], ["left_shoulder", "left_hip"], ["right_shoulder", "right_hip"]];
+    for (const s of ["left", "right"]) bones.push([`${s}_hip`, `${s}_knee`], [`${s}_knee`, `${s}_ankle`], [`${s}_ankle`, `${s}_heel`], [`${s}_heel`, `${s}_foot`], [`${s}_ankle`, `${s}_foot`]);
+  }
   const caving = jump && result.meta.view === "frontal" && (cur.phase === "land" || cur.phase === "dip" || cur.phase === "drive") && cur.kneeRatio < 0.9;
   for (const [p, q] of bones) {
     const a = P(p), b = P(q); if (!a || !b) continue;
-    ctx.strokeStyle = caving && /knee/.test(p + q) ? C.orange : "#fff";
+    const isKey = key.has([p, q].sort().join("|"));
+    ctx.lineWidth = isKey ? lw : Math.max(2, lw * 0.62);
+    ctx.strokeStyle = caving && /knee/.test(p + q) ? C.orange : isKey ? "#fff" : "rgba(255,255,255,.85)";
     ctx.beginPath(); ctx.moveTo(...a); ctx.lineTo(...b); ctx.stroke();
   }
+  ctx.lineWidth = lw;
   for (const n of new Set(bones.flat())) {
     const p = P(n); if (!p) continue;
-    ctx.fillStyle = "rgba(30,30,30,.9)"; ctx.beginPath(); ctx.arc(p[0], p[1], 15 * u, 0, 7); ctx.fill();
-    ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(p[0], p[1], 10 * u, 0, 7); ctx.fill();
+    const small = /heel|foot/.test(n), r = small ? 0.65 : 1;
+    ctx.fillStyle = "rgba(30,30,30,.9)"; ctx.beginPath(); ctx.arc(p[0], p[1], 15 * u * r, 0, 7); ctx.fill();
+    ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(p[0], p[1], 10 * u * r, 0, 7); ctx.fill();
   }
   if (B) { ctx.strokeStyle = C.green; ctx.lineWidth = Math.max(2, 4 * u); ctx.beginPath(); ctx.arc(B[0], B[1], 22 * u, 0, 7); ctx.stroke(); }
 
@@ -169,7 +222,7 @@ export function drawFrame(ctx, video, result, t, info) {
   const lab = `${Math.round(cur.angle)}°`; ctx.font = font(600, 50 * u); const bw = ctx.measureText(lab).width + 56 * u;
   glass(ctx, video, 56 * u, hy + hh + 40 * u, bw, 86 * u, 43 * u, 0.7);
   text(ctx, lab, 56 * u + bw / 2, hy + hh + 83 * u, font(600, 50 * u), "#fff", "center", "middle");
-  drawBottomPanel(ctx, H, CW, st);
+  drawBottomPanel(ctx, H + (+ctx.canvas.dataset.gap || 0), CW, st);
 }
 
 // ---------- full-width stats strip under the video ----------
@@ -432,7 +485,7 @@ function drawCoachPanel(ctx, x0, PW, CH, st) {
 
 /** summary card drawn over a blurred copy of `bg` (a canvas or video) */
 export function drawSummary(ctx, bg, result, info) {
-  ctx.__vh = 0;
+  ctx.__vh = 0; ctx.__crop = null;
   const W = ctx.canvas.width, H = ctx.canvas.height;
   const u = Math.min(W / 1080, H / 1920) * (W > H ? 1.25 : 1);
   ctx.save();

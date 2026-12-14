@@ -1,10 +1,10 @@
 // LiftLens UI controller
-import { EXERCISES } from "./exercises.js?v=13";
-import { analyze } from "./analysis.js?v=13";
-import { trackVideo, loadModel } from "./pose.js?v=13";
-import { timeline, tempoChart, romChart, speedChart, progressChart, barChart, COLORS } from "./charts.js?v=13";
-import { analyzeJumps } from "./jumps.js?v=13";
-import { drawFrame, drawSummary, exportVideo, canvasSize, pickLayout } from "./overlay.js?v=13";
+import { EXERCISES } from "./exercises.js?v=14";
+import { analyze } from "./analysis.js?v=14";
+import { trackVideo, loadModel } from "./pose.js?v=14";
+import { timeline, tempoChart, romChart, speedChart, progressChart, barChart, COLORS } from "./charts.js?v=14";
+import { analyzeJumps } from "./jumps.js?v=14";
+import { drawFrame, drawBare, drawSummary, exportVideo, canvasSize, pickLayout } from "./overlay.js?v=14";
 
 const $ = (id) => document.getElementById(id);
 const STORE = "liftlens.sessions.v1", PREFS = "liftlens.prefs.v1";
@@ -332,13 +332,25 @@ function sizeCanvas() {
   const bw = box.clientWidth || window.innerWidth, bh = window.innerHeight * 0.8;
   const layout = window.innerWidth < 700 ? "below" : pickLayout(video.videoWidth, video.videoHeight, bw, bh);
   const sz = canvasSize(video.videoWidth, video.videoHeight, layout, bw / bh);
-  canvas.width = sz.w; canvas.height = sz.h; canvas.dataset.layout = layout;
+  // Phones: the play controls sit right under the video, over a gap left between the video and the stats
+  // panel (on screen only; the downloaded video has no gap).
+  const ctr = $("controls"), phone = layout === "below" && window.innerWidth < 700;
+  const gap = phone ? Math.round((CONTROLS_H * sz.w) / bw) : 0;
+  canvas.width = sz.w; canvas.height = sz.h + gap; canvas.dataset.layout = layout; canvas.dataset.gap = gap;
+  if (phone) {
+    if (ctr.parentElement !== box) box.appendChild(ctr);
+    ctr.classList.add("float"); ctr.style.top = `${(sz.vh * bw) / sz.w}px`;
+  } else {
+    if (ctr.parentElement === box) box.after(ctr);
+    ctr.classList.remove("float"); ctr.style.top = "";
+  }
 }
+const CONTROLS_H = 60;   // CSS px
 function paint() {
   if (!state.result) return;
   if (showSummary) { drawSummary(ctx, video, state.result, { ...loadInfo(), title: EXERCISES[state.result.meta.exercise].name }); return; }
   if ($("overlay").checked) drawFrame(ctx, video, state.result, video.currentTime, { ...loadInfo(), title: EXERCISES[state.result.meta.exercise].name });
-  else { ctx.fillStyle = "#0d0d10"; ctx.fillRect(0, 0, canvas.width, canvas.height); const vh = Math.round(canvas.width * video.videoHeight / video.videoWidth); ctx.drawImage(video, 0, 0, canvas.width, vh); }
+  else drawBare(ctx, video, state.result);
   $("scrub").value = String(Math.round((video.currentTime / video.duration) * 1000));
 }
 function loop() { paint(); if (playing) video.requestVideoFrameCallback ? video.requestVideoFrameCallback(loop) : requestAnimationFrame(loop); }

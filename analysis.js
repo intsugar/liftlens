@@ -1,6 +1,6 @@
 // Turns per-frame pose landmarks into reps, phases, angles, speeds, scores and coach notes.
 // Pure functions: no DOM. Works in the browser and in Node (for testing).
-import { EXERCISES, LM } from "./exercises.js?v=13";
+import { EXERCISES, LM } from "./exercises.js?v=14";
 
 const BAND = 0.07;      // within 7% of a rep's range counts as "at the end" of that range
 const MIN_VIS = 0.45;   // landmark visibility below this is treated as missing
@@ -166,7 +166,7 @@ export function analyze(frames, opts) {
   const chainVis = (side) => mean(frames.map((f) => (f.lm ? mean(ex.joints.map((j) => f.lm[LM[side][j]][3])) : NaN)));
   const sideName = chainVis("left") >= chainVis("right") ? "left" : "right";
   const S = LM[sideName];
-  const needed = new Set([...ex.joints, ...ex.ruler, ex.track, "shoulder", "elbow", "wrist", "hip", "knee", "ankle"]);
+  const needed = new Set([...ex.joints, ...ex.ruler, ex.track, "shoulder", "elbow", "wrist", "hip", "knee", "ankle", "heel", "foot"]);
 
   // per-landmark 2D (px) and 3D (m) tracks with gaps filled
   const P2 = {}, P3 = {}, VIS = {};
@@ -407,8 +407,7 @@ export function analyze(frames, opts) {
   }));
   const points = t.map((_, i) => {
     const o = {};
-    for (const k of ["shoulder", "elbow", "wrist", "hip", "knee", "ankle"]) if (P2[k]) o[k] = P2[k][i];
-    if (P2.foot) o.foot = P2.foot[i];
+    for (const k of ["shoulder", "elbow", "wrist", "hip", "knee", "ankle", "heel", "foot"]) if (P2[k]) o[k] = P2[k][i];
     return o;
   });
 

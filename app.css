@@ -101,6 +101,15 @@ th:first-child, td:first-child { text-align: left; }
 td .del { background: none; border: 0; color: var(--muted); cursor: pointer; font-size: 16px; }
 .method { color: var(--muted); font-size: 14px; }
 .foot { text-align: center; padding: 20px 14px 40px; }
+/* phones: play controls float right under the video (see sizeCanvas) */
+.controls.float { position: absolute; left: 0; right: 0; height: 60px; margin: 0; padding: 0 10px; box-sizing: border-box;
+  background: #0d0d10; z-index: 2; }
+.controls.float .btn.icon { width: 44px; height: 44px; }
+.controls.float select { padding: 6px 8px; }
+@media (max-width: 699px) {
+  main { padding-top: 4px; }
+  #results .player-card { padding: 6px; margin-top: 6px; }
+}
 @media (max-width: 560px) {
   h1 { font-size: 24px; }
   .card { padding: 14px; border-radius: 16px; }

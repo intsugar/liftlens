@@ -6,7 +6,7 @@ const MODELS = {
   full: "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/latest/pose_landmarker_full.task",
   lite: "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/latest/pose_landmarker_lite.task",
 };
-import { canDecode, decodeVideo, drawRotated, openMp4 } from "./decode.js?v=13";
+import { canDecode, decodeVideo, drawRotated, openMp4 } from "./decode.js?v=14";
 const MAX_SIDE = 960;            // frames are downscaled to this before tracking (faster, same accuracy)
 
 let fileset = null, landmarker = null, delegate = "GPU", lastTs = 0, variant = "full";

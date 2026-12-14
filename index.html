@@ -7,7 +7,7 @@
   <meta name="description" content="Upload a lifting video and get rep-by-rep range of motion, tempo, time under tension, speed and coaching notes. Runs entirely on your device.">
   <meta name="theme-color" content="#0d0d10">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='26' fill='none' stroke='%2334d359' stroke-width='8' stroke-dasharray='120 200' transform='rotate(-90 32 32)'/%3E%3Ccircle cx='32' cy='32' r='8' fill='%23fff'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="app.css?v=13">
+  <link rel="stylesheet" href="app.css?v=14">
 </head>
 <body>
   <header class="top">
@@ -78,7 +78,7 @@
             <canvas id="canvas"></canvas>
             <video id="video" playsinline muted preload="auto"></video>
           </div>
-          <div class="controls">
+          <div class="controls" id="controls">
             <button class="btn icon" id="play" aria-label="Play">▶</button>
             <input type="range" id="scrub" min="0" max="1000" value="0" aria-label="Seek">
             <select id="rate" aria-label="Playback speed"><option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="1" selected>1×</option></select>
@@ -180,6 +180,6 @@
   </main>
 
   <footer class="foot muted small">LiftLens runs entirely in your browser. Videos are never uploaded. Google MediaPipe, which does the pose tracking, sends Google anonymous usage and performance metrics (<a href="https://policies.google.com/privacy" target="_blank" rel="noopener">privacy policy</a>). Not medical advice; stop if anything hurts.</footer>
-  <script type="module" src="app.js?v=13"></script>
+  <script type="module" src="app.js?v=14"></script>
 </body>
 </html>
