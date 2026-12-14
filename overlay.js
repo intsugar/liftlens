@@ -1,6 +1,6 @@
 // Draws the analysis overlay (skeleton, angle arc, header, glass stats panel, live graph)
 // on a canvas over the video, and the end-of-set summary card. Also exports the result as a video.
-import { EXERCISES } from "./exercises.js?v=14";
+import { EXERCISES } from "./exercises.js?v=15";
 
 const C = { green: "#34d359", blue: "#409fff", yellow: "#ffcc00", purple: "#bf78ff", orange: "#ff9f0a", red: "#ff5046", grey: "#a0a0a8", white: "#fff" };
 const FONT = "Inter, ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
@@ -520,10 +520,10 @@ export function drawSummary(ctx, bg, result, info) {
   // ROM bars
   const cy0 = y0 + 260 * u + 3 * (th + 16 * u);
   ctx.fillStyle = "rgba(255,255,255,.07)"; ctx.beginPath(); ctx.roundRect(X, cy0, XR - X, 320 * u, 26 * u); ctx.fill();
-  text(ctx, jump ? "Hip rise" : "Range of motion", X + 26 * u, cy0 + 56 * u, font(600, 34 * u), "#fff");
-  text(ctx, jump ? "cm per jump" : "degrees per rep", XR - 26 * u, cy0 + 56 * u, font(400, 24 * u), C.grey, "right");
+  text(ctx, jump ? "Hip rise" : "Form score", X + 26 * u, cy0 + 56 * u, font(600, 34 * u), "#fff");
+  text(ctx, jump ? "cm per jump" : "out of 100, per rep", XR - 26 * u, cy0 + 56 * u, font(400, 24 * u), C.grey, "right");
   if (reps.length) {
-    const roms = reps.map((r) => (jump ? r.jumpCm : r.rom)), lo = Math.min(...roms) - 15, hi = Math.max(...roms) + 4, avg = roms.reduce((a, b) => a + b, 0) / roms.length;
+    const roms = reps.map((r) => (jump ? r.jumpCm : r.score)), lo = Math.min(...roms) - 15, hi = Math.max(...roms) + 4, avg = roms.reduce((a, b) => a + b, 0) / roms.length;
     const bx0 = X + 30 * u, bx1 = XR - 30 * u, by0 = cy0 + 96 * u, by1 = cy0 + 262 * u, bw = (bx1 - bx0) / roms.length;
     const Y = (v) => by1 - ((by1 - by0) * (v - lo)) / (hi - lo);
     ctx.setLineDash([9 * u, 9 * u]); ctx.strokeStyle = "rgba(255,255,255,.45)"; ctx.lineWidth = Math.max(1, 2 * u);
@@ -557,7 +557,7 @@ export function drawSummary(ctx, bg, result, info) {
 }
 
 /** Record the overlay video. Returns a Blob. */
-export async function exportVideo(video, result, info, { onProgress = () => {}, summarySeconds = 5, layout = "below", aspect = 0 } = {}) {
+export async function exportVideo(video, result, info, { onProgress = () => {}, summarySeconds = 7, layout = "side", aspect = 0 } = {}) {
   const cv = document.createElement("canvas");
   const sz = canvasSize(video.videoWidth, video.videoHeight, layout, aspect);
   cv.width = sz.w; cv.height = sz.h; cv.dataset.layout = sz.layout;
@@ -587,11 +587,16 @@ export async function exportVideo(video, result, info, { onProgress = () => {}, 
   });
   const snap = document.createElement("canvas"); snap.width = cv.width; snap.height = cv.height;
   snap.getContext("2d").drawImage(video, 0, 0, cv.width, cv.height);
-  const t0 = performance.now();
+  const last = document.createElement("canvas"); last.width = cv.width; last.height = cv.height;
+  last.getContext("2d").drawImage(cv, 0, 0);            // the final analysed frame, to fade from
+  const card = document.createElement("canvas"); card.width = cv.width; card.height = cv.height;
+  drawSummary(card.getContext("2d"), snap, result, info);
+  const t0 = performance.now(), FADE = 0.6;
   await new Promise((resolve) => {
     const loop = () => {
-      drawSummary(ctx, snap, result, info);
       const el = (performance.now() - t0) / 1000;
+      ctx.globalAlpha = 1; ctx.drawImage(last, 0, 0);
+      ctx.globalAlpha = Math.min(1, el / FADE); ctx.drawImage(card, 0, 0); ctx.globalAlpha = 1;
       onProgress(0.85 + 0.15 * Math.min(1, el / summarySeconds));
       if (el >= summarySeconds) resolve(); else requestAnimationFrame(loop);
     };
@@ -599,4 +604,15 @@ export async function exportVideo(video, result, info, { onProgress = () => {}, 
   });
   rec.stop(); await stopped;
   return new Blob(chunks, { type: mimeType.split(";")[0] });
+}
+
+/** Summary snapshot as a PNG Blob (1080x1920), drawn over a blurred frame of the set. */
+export async function exportSnapshot(video, result, info) {
+  const cv = document.createElement("canvas"); cv.width = 1080; cv.height = 1920;
+  const bg = document.createElement("canvas"); bg.width = 1080; bg.height = 1920;
+  const g = bg.getContext("2d"), vr = video.videoWidth / video.videoHeight;
+  const w = vr > 1080 / 1920 ? 1920 * vr : 1080, h = vr > 1080 / 1920 ? 1920 : 1080 / vr;   // cover, centred
+  g.drawImage(video, (1080 - w) / 2, (1920 - h) / 2, w, h);
+  drawSummary(cv.getContext("2d"), bg, result, info);
+  return new Promise((r) => cv.toBlob(r, "image/png"));
 }

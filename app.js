@@ -1,10 +1,10 @@
 // LiftLens UI controller
-import { EXERCISES } from "./exercises.js?v=14";
-import { analyze } from "./analysis.js?v=14";
-import { trackVideo, loadModel } from "./pose.js?v=14";
-import { timeline, tempoChart, romChart, speedChart, progressChart, barChart, COLORS } from "./charts.js?v=14";
-import { analyzeJumps } from "./jumps.js?v=14";
-import { drawFrame, drawBare, drawSummary, exportVideo, canvasSize, pickLayout } from "./overlay.js?v=14";
+import { EXERCISES } from "./exercises.js?v=15";
+import { analyze } from "./analysis.js?v=15";
+import { trackVideo, loadModel } from "./pose.js?v=15";
+import { timeline, tempoChart, romChart, speedChart, progressChart, barChart, COLORS } from "./charts.js?v=15";
+import { analyzeJumps } from "./jumps.js?v=15";
+import { drawFrame, drawBare, drawSummary, exportVideo, exportSnapshot, canvasSize, pickLayout } from "./overlay.js?v=15";
 
 const $ = (id) => document.getElementById(id);
 const STORE = "liftlens.sessions.v1", PREFS = "liftlens.prefs.v1";
@@ -385,7 +385,8 @@ $("export").addEventListener("click", async () => {
   btn.disabled = true; video.pause();
   try {
     const info = { ...loadInfo(), title: EXERCISES[state.result.meta.exercise].name };
-    const blob = await exportVideo(video, state.result, info, { layout: canvas.dataset.layout || "below", aspect: canvas.width / canvas.height, onProgress: (p) => (st.textContent = `Recording… ${Math.round(p * 100)}% (plays in real time)`) });
+    // always the coach-panel layout (video left, panel right), whatever the screen, ending on the summary card
+    const blob = await exportVideo(video, state.result, info, { layout: "side", onProgress: (p) => (st.textContent = `Recording… ${Math.round(p * 100)}% (plays in real time)`) });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
     a.download = `${state.result.meta.exercise}-${$("date").value}-analysis.${blob.type.includes("mp4") ? "mp4" : "webm"}`;
@@ -393,6 +394,21 @@ $("export").addEventListener("click", async () => {
     st.textContent = "Saved to your downloads.";
   } catch (e) { st.textContent = e.message || String(e); }
   btn.disabled = false; seekTo(Math.max(0, state.result.meta.setStart - 1));
+});
+
+$("snapshot").addEventListener("click", async () => {
+  const st = $("export-status");
+  try {
+    const was = video.currentTime;
+    await new Promise((r) => { video.addEventListener("seeked", r, { once: true }); video.currentTime = (state.result.meta.setStart + state.result.meta.setEnd) / 2; });
+    const blob = await exportSnapshot(video, state.result, { ...loadInfo(), title: EXERCISES[state.result.meta.exercise].name });
+    seekTo(was);
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `${state.result.meta.exercise}-${$("date").value}-summary.png`;
+    document.body.appendChild(a); a.click(); a.remove();
+    st.textContent = "Summary image saved to your downloads.";
+  } catch (e) { st.textContent = e.message || String(e); }
 });
 
 // ---------- save / history ----------
