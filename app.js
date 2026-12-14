@@ -29,6 +29,37 @@ const isJump = (k) => EXERCISES[k]?.type === "jump";
 const syncForm = () => { $("ecc-wrap").hidden = isJump(exSel.value); $("other-wrap").hidden = exSel.value !== "other"; };
 exSel.addEventListener("change", syncForm); syncForm();
 
+// ---------- small dropdowns (speed, lb/kg) ----------
+// Replace the phone's full-screen option sheet with a compact menu; the hidden <select> keeps the value.
+function closeMiniMenus(except) { document.querySelectorAll(".mini-menu").forEach((m) => { if (m !== except) m.hidden = true; }); }
+function miniSelect(sel, { up = false } = {}) {
+  const wrap = document.createElement("div"); wrap.className = "mini-sel" + (up ? " up" : "");
+  sel.after(wrap); wrap.appendChild(sel); sel.classList.add("mini-native"); sel.tabIndex = -1; sel.setAttribute("aria-hidden", "true");
+  const btn = document.createElement("button"); btn.type = "button"; btn.className = "mini-btn"; btn.setAttribute("aria-haspopup", "listbox");
+  btn.setAttribute("aria-label", sel.getAttribute("aria-label") || "Choose");
+  const menu = document.createElement("div"); menu.className = "mini-menu"; menu.hidden = true; menu.setAttribute("role", "listbox");
+  for (const o of sel.options) {
+    const b = document.createElement("button"); b.type = "button"; b.className = "mini-opt"; b.dataset.v = o.value; b.textContent = o.text;
+    menu.appendChild(b);
+  }
+  wrap.append(btn, menu);
+  const sync = () => {
+    btn.replaceChildren(document.createTextNode(sel.options[sel.selectedIndex]?.text || ""), Object.assign(document.createElement("span"), { className: "mini-chev", textContent: "⌄" }));
+    for (const o of menu.children) o.classList.toggle("on", o.dataset.v === sel.value);
+  };
+  btn.addEventListener("click", (e) => { e.stopPropagation(); closeMiniMenus(menu); menu.hidden = !menu.hidden; btn.setAttribute("aria-expanded", !menu.hidden); });
+  menu.addEventListener("click", (e) => {
+    const b = e.target.closest(".mini-opt"); if (!b) return;
+    sel.value = b.dataset.v; sel.dispatchEvent(new Event("change")); menu.hidden = true; btn.setAttribute("aria-expanded", false); sync();
+  });
+  sel.addEventListener("change", sync);
+  sync();
+  return sync;
+}
+document.addEventListener("click", (e) => { if (!e.target.closest(".mini-sel")) closeMiniMenus(); });
+miniSelect($("unit"));
+miniSelect($("rate"), { up: true });   // the speed control sits low on the screen: open upward
+
 // ---------- compact exercise picker ----------
 const EX_GROUPS = [["Push", ["dips", "pushups", "bench", "ohp", "skullcrushers"]], ["Pull", ["pullups", "rows", "barbellrows", "curls"]],
   ["Legs", ["squats", "sumosquats", "deadlifts", "legcurls", "nordics", "calfraises"]], ["Jump", ["boxjumps"]], ["", ["other"]]];

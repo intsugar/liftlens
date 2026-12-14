@@ -177,3 +177,19 @@ html { scroll-behavior: smooth; }
 .grid-form .row select { width: 58px; padding: 0 6px; }
 .grid-form input[type=date] { padding-right: 6px; }
 .grid-form .field-label { font-size: 13px; }
+
+/* small dropdowns (speed, lb/kg) instead of the phone's full-screen picker */
+.mini-sel { position: relative; display: inline-flex; flex: none; }
+.mini-native { position: absolute; left: 0; bottom: 0; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.mini-btn { display: inline-flex; align-items: center; justify-content: space-between; gap: 6px; height: 38px; padding: 0 9px; background: var(--panel2);
+  border: 1px solid var(--line); border-radius: 8px; color: var(--fg); font: inherit; font-size: 14px; cursor: pointer; white-space: nowrap; }
+.mini-chev { color: var(--muted); font-size: 13px; line-height: 1; margin-top: -5px; }
+.mini-menu { position: absolute; z-index: 30; left: 0; min-width: 100%; top: calc(100% + 4px); background: #1b1b21; border: 1px solid var(--line);
+  border-radius: 10px; padding: 3px; box-shadow: 0 10px 24px rgba(0,0,0,.5); }
+.mini-sel.up .mini-menu { top: auto; bottom: calc(100% + 4px); }
+.mini-opt { display: block; width: 100%; text-align: left; background: none; border: 0; color: var(--fg); font: inherit; font-size: 13px;
+  padding: 6px 10px; border-radius: 7px; cursor: pointer; white-space: nowrap; }
+.mini-opt:hover { background: rgba(255,255,255,.06); }
+.mini-opt.on { background: rgba(52,211,89,.14); color: var(--green); }
+.grid-form .row .mini-btn { width: 58px; }
+.controls.thin .mini-btn { height: 24px; font-size: 12px; padding: 0 7px; }
