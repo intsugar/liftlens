@@ -1,10 +1,10 @@
 // LiftLens UI controller
-import { EXERCISES } from "./exercises.js?v=11";
-import { analyze } from "./analysis.js?v=11";
-import { trackVideo, loadModel } from "./pose.js?v=11";
-import { timeline, tempoChart, romChart, speedChart, progressChart, barChart, COLORS } from "./charts.js?v=11";
-import { analyzeJumps } from "./jumps.js?v=11";
-import { drawFrame, drawSummary, exportVideo, canvasSize, pickLayout } from "./overlay.js?v=11";
+import { EXERCISES } from "./exercises.js?v=12";
+import { analyze } from "./analysis.js?v=12";
+import { trackVideo, loadModel } from "./pose.js?v=12";
+import { timeline, tempoChart, romChart, speedChart, progressChart, barChart, COLORS } from "./charts.js?v=12";
+import { analyzeJumps } from "./jumps.js?v=12";
+import { drawFrame, drawSummary, exportVideo, canvasSize, pickLayout } from "./overlay.js?v=12";
 
 const $ = (id) => document.getElementById(id);
 const STORE = "liftlens.sessions.v1", PREFS = "liftlens.prefs.v1";
