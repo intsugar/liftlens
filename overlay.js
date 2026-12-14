@@ -1,6 +1,6 @@
 // Draws the analysis overlay (skeleton, angle arc, header, glass stats panel, live graph)
 // on a canvas over the video, and the end-of-set summary card. Also exports the result as a video.
-import { EXERCISES } from "./exercises.js?v=15";
+import { EXERCISES } from "./exercises.js?v=16";
 
 const C = { green: "#34d359", blue: "#409fff", yellow: "#ffcc00", purple: "#bf78ff", orange: "#ff9f0a", red: "#ff5046", grey: "#a0a0a8", white: "#fff" };
 const FONT = "Inter, ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
@@ -557,7 +557,7 @@ export function drawSummary(ctx, bg, result, info) {
 }
 
 /** Record the overlay video. Returns a Blob. */
-export async function exportVideo(video, result, info, { onProgress = () => {}, summarySeconds = 7, layout = "side", aspect = 0 } = {}) {
+export async function exportVideo(video, result, info, { onProgress = () => {}, summarySeconds = 3, layout = "side", aspect = 0 } = {}) {
   const cv = document.createElement("canvas");
   const sz = canvasSize(video.videoWidth, video.videoHeight, layout, aspect);
   cv.width = sz.w; cv.height = sz.h; cv.dataset.layout = sz.layout;
