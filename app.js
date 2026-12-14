@@ -1,10 +1,10 @@
 // LiftLens UI controller
-import { EXERCISES } from "./exercises.js?v=12";
-import { analyze } from "./analysis.js?v=12";
-import { trackVideo, loadModel } from "./pose.js?v=12";
-import { timeline, tempoChart, romChart, speedChart, progressChart, barChart, COLORS } from "./charts.js?v=12";
-import { analyzeJumps } from "./jumps.js?v=12";
-import { drawFrame, drawSummary, exportVideo, canvasSize, pickLayout } from "./overlay.js?v=12";
+import { EXERCISES } from "./exercises.js?v=13";
+import { analyze } from "./analysis.js?v=13";
+import { trackVideo, loadModel } from "./pose.js?v=13";
+import { timeline, tempoChart, romChart, speedChart, progressChart, barChart, COLORS } from "./charts.js?v=13";
+import { analyzeJumps } from "./jumps.js?v=13";
+import { drawFrame, drawSummary, exportVideo, canvasSize, pickLayout } from "./overlay.js?v=13";
 
 const $ = (id) => document.getElementById(id);
 const STORE = "liftlens.sessions.v1", PREFS = "liftlens.prefs.v1";
@@ -23,6 +23,7 @@ $("fast").checked = prefs.fast ?? /Android|iPhone|iPad/i.test(navigator.userAgen
 const localDate = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 $("date").value = localDate(new Date());
 
+$("ff-note").hidden = !/Firefox/i.test(navigator.userAgent) || !/Android|Mobile/i.test(navigator.userAgent);
 const isJump = (k) => EXERCISES[k]?.type === "jump";
 const syncForm = () => { $("ecc-wrap").hidden = isJump(exSel.value); $("other-wrap").hidden = exSel.value !== "other"; };
 exSel.addEventListener("change", syncForm); syncForm();

@@ -6,7 +6,7 @@ const MODELS = {
   full: "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/latest/pose_landmarker_full.task",
   lite: "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/latest/pose_landmarker_lite.task",
 };
-import { canDecode, decodeVideo, drawRotated, openMp4 } from "./decode.js?v=12";
+import { canDecode, decodeVideo, drawRotated, openMp4 } from "./decode.js?v=13";
 const MAX_SIDE = 960;            // frames are downscaled to this before tracking (faster, same accuracy)
 
 let fileset = null, landmarker = null, delegate = "GPU", lastTs = 0, variant = "full";
@@ -325,7 +325,7 @@ export async function trackVideo(srcVideo, { fps = 30, fast = false, onProgress 
       : `This browser won't hand over the video's picture (every frame came back black). Try Chrome, or re-export the video as 1080p H.264. (Details for support: ${diag})`);
     if (!raw.length) throw new Error(`Couldn't read frames from this video. Re-export it as a 1080p H.264 MP4 and try again. (Details for support: ${diag})`);
     if (frames.length && frames.every((f) => !f.lm) && unreadable) throw new Error(ff
-      ? `Firefox's privacy protection is blocking the app from reading the video frames. Tap the shield icon next to the address bar, turn off Enhanced Tracking Protection for this site, reload and try again. Or open LiftLens in Chrome. (Details for support: ${diag})`
+      ? `Firefox on this device can't hand the video's picture to the app (frames come back blank). Please open LiftLens in Chrome. (Details for support: ${diag})`
       : `This browser's privacy protection is blocking the app from reading the video frames. Allow this site in your privacy/fingerprinting settings, or use Chrome. (Details for support: ${diag})`);
     if (frames.length && frames.every((f) => !f.lm)) throw new Error(`No person was found in the video. Make sure your whole body is in frame and well lit. (Details for support: ${diag})`);
     onProgress(1, frames.length);
