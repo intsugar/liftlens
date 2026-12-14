@@ -1,15 +1,19 @@
 // Draws the analysis overlay (skeleton, angle arc, header, glass stats panel, live graph)
 // on a canvas over the video, and the end-of-set summary card. Also exports the result as a video.
-import { EXERCISES } from "./exercises.js?v=28";
+import { EXERCISES } from "./exercises.js?v=30";
 
 const C = { green: "#34d359", blue: "#409fff", yellow: "#ffcc00", purple: "#bf78ff", orange: "#ff9f0a", red: "#ff5046", grey: "#a0a0a8", white: "#fff" };
 const FONT = "Inter, ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
+// coach panel: heavy condensed title and big numbers, condensed headers and values (loaded in index.html)
+const TITLE = "Anton, Impact, 'Arial Narrow', sans-serif";
+const COND = "'Roboto Condensed', 'Arial Narrow', sans-serif";
+export const ensureFonts = () => document.fonts ? Promise.all([document.fonts.load(`40px ${TITLE}`), document.fonts.load(`700 40px ${COND}`), document.fonts.load(`500 40px ${COND}`)]).catch(() => {}) : Promise.resolve();
 const supportsFilter = (() => { try { const c = document.createElement("canvas").getContext("2d"); return "filter" in c; } catch { return false; } })();
 
 // Two canvas layouts, picked to fill the screen:
 //  "below": video on top, stats panel in a full-width strip underneath (phones, landscape videos)
 //  "side":  video on the left, a tall coach panel on the right (wide screens with portrait videos)
-const PANEL_RATIO = 0.34;   // side panel width as a share of the canvas height
+const PANEL_RATIO = 0.3125;   // side panel width as a share of the canvas height (600 px at 1920, like the hand-made coach panel)
 // boxAspect: width/height of the space the canvas is shown in; the side panel widens to fill it
 // Tallest video shape shown in the phone layout (height / width): 3:5. Taller video is cropped top/bottom,
 // keeping the lifter (head to feet) in view.
@@ -96,6 +100,8 @@ function glass(ctx, src, x, y, w, h, r, alpha = 0.78) {
 }
 
 const font = (w, px) => `${w} ${px}px ${FONT}`;
+const tfont = (px) => `${px}px ${TITLE}`;
+const cfont = (w, px) => `${w} ${px}px ${COND}`;
 function text(ctx, s, x, y, f, color, align = "left", base = "alphabetic") {
   ctx.font = f; ctx.fillStyle = color; ctx.textAlign = align; ctx.textBaseline = base; ctx.fillText(s, x, y);
 }
@@ -137,29 +143,32 @@ export function drawFrame(ctx, video, result, t, info) {
   const curRep = reps.filter((r) => t >= r.tStart - 0.02).length;
   const jump = result.meta.mode === "jump";
 
-  // ---- skeleton ----
+  // ---- skeleton + coach marks ----
+  // Whole body in white; the 2 bones of the measured angle and the torso are coloured by how the current phase is
+  // going (lime good, orange/pink fix this); numbered callouts point at the joints listed in the panel's "Live" rows;
+  // a dashed reference line and a dotted bar path show drift.
   const P = (n) => (pts[n] ? [pts[n][0] * k, (pts[n][1] - cy) * k] : null);
   let [ja, jb, jc] = ex.joints;
   if (jump) [ja, jb, jc] = ["left_hip", "left_knee", "left_ankle"];
-  const A = P(ja), B = P(jb), Cc = P(jc);
+  const B = P(jb);
   const lw = Math.max(2, 7 * u);
-  ctx.strokeStyle = C.green; ctx.lineWidth = Math.max(2, 4 * u); ctx.lineJoin = "round"; ctx.beginPath();
-  const j0 = Math.max(0, i - Math.round(result.meta.fps * 0.8));
-  for (let j = j0; j <= i; j++) {
+  const mk = coachMarks(result, ex, jump, cur, curRep ? reps[curRep - 1] : reps[0], t, inSet);
+  // dashed reference line
+  if (mk.ref && !jump) {
+    ctx.save(); ctx.setLineDash([12 * u, 14 * u]); ctx.strokeStyle = "rgba(235,235,235,.9)"; ctx.lineWidth = Math.max(1.5, 2.5 * u);
+    ctx.beginPath();
+    if (mk.ref.kind === "vertical") { const x = mk.ref.x != null ? mk.ref.x * k : P(mk.ref.at)?.[0]; if (x != null) { ctx.moveTo(x, 0); ctx.lineTo(x, H); } }
+    else { const h0 = P("hip"); if (h0) { const L = 40 * 16 * u; ctx.moveTo(h0[0] - mk.ref.dx * L * 0.15, h0[1] - mk.ref.dy * L * 0.15); ctx.lineTo(h0[0] + mk.ref.dx * L, h0[1] + mk.ref.dy * L); } }
+    ctx.stroke(); ctx.restore();
+  }
+  // dotted bar path (last ~1.3 s)
+  const j0 = Math.max(0, i - Math.round(result.meta.fps * 1.3));
+  ctx.fillStyle = "rgba(235,235,235,.92)";
+  for (let j = j0; j <= i; j += 2) {
     const p = result.points[j][ex.track]; if (!p) continue;
-    const q = [p[0] * k, (p[1] - cy) * k]; j === j0 ? ctx.moveTo(...q) : ctx.lineTo(...q);
+    ctx.beginPath(); ctx.arc(p[0] * k, (p[1] - cy) * k, Math.max(2, 5 * u), 0, 7); ctx.fill();
   }
-  ctx.stroke();
-  if (A && B && Cc) {
-    const a1 = Math.atan2(A[1] - B[1], A[0] - B[0]), a2 = Math.atan2(Cc[1] - B[1], Cc[0] - B[0]);
-    let d = a2 - a1; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI;
-    const R = 85 * u;
-    ctx.fillStyle = "rgba(52,211,89,.28)"; ctx.beginPath(); ctx.moveTo(...B); ctx.arc(B[0], B[1], R, a1, a1 + d, d < 0); ctx.closePath(); ctx.fill();
-    ctx.strokeStyle = C.green; ctx.lineWidth = Math.max(2, 6 * u); ctx.beginPath(); ctx.arc(B[0], B[1], R, a1, a1 + d, d < 0); ctx.stroke();
-  }
-  ctx.strokeStyle = "#fff"; ctx.lineWidth = lw; ctx.lineCap = "round";
-  // Skeleton: the whole body (arm, torso, leg, foot) so posture is visible on every exercise;
-  // the 2 bones that form the measured angle are drawn thicker.
+  ctx.lineCap = "round"; ctx.lineJoin = "round";
   const key = new Set([[ja, jb], [jb, jc]].map((b) => b.slice().sort().join("|")));
   let bones = [["shoulder", "elbow"], ["elbow", "wrist"], ["shoulder", "hip"], ["hip", "knee"], ["knee", "ankle"],
                ["ankle", "heel"], ["heel", "foot"], ["ankle", "foot"]];
@@ -168,25 +177,44 @@ export function drawFrame(ctx, video, result, t, info) {
     for (const s of ["left", "right"]) bones.push([`${s}_hip`, `${s}_knee`], [`${s}_knee`, `${s}_ankle`], [`${s}_ankle`, `${s}_heel`], [`${s}_heel`, `${s}_foot`], [`${s}_ankle`, `${s}_foot`]);
   }
   const caving = jump && result.meta.view === "frontal" && (cur.phase === "land" || cur.phase === "dip" || cur.phase === "drive") && cur.kneeRatio < 0.9;
-  for (const [p, q] of bones) {
+  // white bones first, coloured ones on top
+  const order = bones.slice().sort((a, b) => (key.has(a.slice().sort().join("|")) || a.join() === "shoulder,hip") - (key.has(b.slice().sort().join("|")) || b.join() === "shoulder,hip"));
+  for (const [p, q] of order) {
     const a = P(p), b = P(q); if (!a || !b) continue;
-    const isKey = key.has([p, q].sort().join("|"));
-    ctx.lineWidth = isKey ? lw : Math.max(2, lw * 0.62);
-    ctx.strokeStyle = caving && /knee/.test(p + q) ? C.orange : isKey ? "#fff" : "rgba(255,255,255,.85)";
-    ctx.beginPath(); ctx.moveTo(...a); ctx.lineTo(...b); ctx.stroke();
+    const isKey = key.has([p, q].sort().join("|")), isTorso = p === "shoulder" && q === "hip";
+    const col = caving && /knee/.test(p + q) ? C.orange : isKey && !jump ? mk.armCol : isTorso && mk.torsoCol ? mk.torsoCol : "rgba(235,235,235,.95)";
+    ctx.lineWidth = isKey || (isTorso && mk.torsoCol) ? Math.max(3, 9 * u) : Math.max(2, 5 * u);
+    ctx.strokeStyle = col; ctx.beginPath(); ctx.moveTo(...a); ctx.lineTo(...b); ctx.stroke();
   }
-  ctx.lineWidth = lw;
   for (const n of new Set(bones.flat())) {
     const p = P(n); if (!p) continue;
-    const small = /heel|foot/.test(n), r = small ? 0.65 : 1;
-    ctx.fillStyle = "rgba(30,30,30,.9)"; ctx.beginPath(); ctx.arc(p[0], p[1], 15 * u * r, 0, 7); ctx.fill();
-    ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(p[0], p[1], 10 * u * r, 0, 7); ctx.fill();
+    const r = /heel|foot/.test(n) ? 0.65 : 1;
+    ctx.fillStyle = "rgba(20,20,20,.95)"; ctx.beginPath(); ctx.arc(p[0], p[1], 12 * u * r, 0, 7); ctx.fill();
+    ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(p[0], p[1], 8 * u * r, 0, 7); ctx.fill();
   }
-  if (B) { ctx.strokeStyle = C.green; ctx.lineWidth = Math.max(2, 4 * u); ctx.beginPath(); ctx.arc(B[0], B[1], 22 * u, 0, 7); ctx.stroke(); }
+  // ring around the tracked point (the bar / hands)
+  const tpt = P(ex.track);
+  if (tpt && !jump) { ctx.strokeStyle = K.cyan; ctx.lineWidth = Math.max(2, 4 * u); ctx.beginPath(); ctx.arc(tpt[0], tpt[1], 26 * u, 0, 7); ctx.stroke(); }
+  // numbered callouts, placed behind the lifter
+  if (!jump && mk.callouts) {
+    const away = -mk.face, sh = P("shoulder"), hp = P("hip");
+    const spots = [[1, B, mk.armCol, 120], [2, mk.upper ? sh : null, C.purple, 130], [3, sh && hp ? [(sh[0] + hp[0]) / 2, (sh[1] + hp[1]) / 2] : null, mk.torsoCol || K.lime, 130]];
+    const placed = [];
+    for (const [n, p, col, dx] of spots) {
+      if (!p) continue;
+      const q = [Math.max(30 * u, Math.min(W - 30 * u, p[0] + dx * u * away)), Math.max(30 * u, Math.min(H - 30 * u, p[1]))];
+      for (let tries = 0; tries < 4 && placed.some((o) => Math.hypot(o[0] - q[0], o[1] - q[1]) < 62 * u); tries++) q[1] += 64 * u;
+      placed.push(q);
+      ctx.strokeStyle = col; ctx.lineWidth = Math.max(1.5, 3 * u); ctx.beginPath(); ctx.moveTo(...p); ctx.lineTo(...q); ctx.stroke();
+      ctx.fillStyle = "#141414"; ctx.beginPath(); ctx.arc(q[0], q[1], 24 * u, 0, 7); ctx.fill();
+      ctx.fillStyle = col; ctx.beginPath(); ctx.arc(q[0], q[1], 21 * u, 0, 7); ctx.fill();
+      text(ctx, String(n), q[0], q[1] + 1 * u, font(700, 24 * u), "#0f0f14", "center", "middle");
+    }
+  }
 
   // ---- speed chip by the tracked point ----
   const tp = P(ex.track);
-  if (inSet && tp && cur.speed > 0.06) {
+  if (inSet && tp && cur.speed > 0.06 && !side) {
     const down = cur.vy > 0, col = down ? C.blue : C.green;
     const label = cur.speed.toFixed(2);
     ctx.font = font(600, 44 * u); const tw = ctx.measureText(label).width; ctx.font = font(500, 30 * u); const uw = ctx.measureText("m/s").width;
@@ -203,10 +231,7 @@ export function drawFrame(ctx, video, result, t, info) {
 
   const st = { t, i, cur, s, reps, curRep, rep: curRep ? reps[curRep - 1] : null, inSet, jump, ex, info, result };
   if (side) {
-    // angle badge top-left of the video, coach panel on the right
-    const lab = `${Math.round(cur.angle)}°`; ctx.font = font(600, 50 * u); const bw = ctx.measureText(lab).width + 56 * u;
-    glass(ctx, video, 36 * u, 36 * u, bw, 86 * u, 43 * u, 0.7);
-    text(ctx, lab, 36 * u + bw / 2, 79 * u, font(600, 50 * u), "#fff", "center", "middle");
+    st.video = video; st.mk = mk;
     drawCoachPanel(ctx, W, CW - W, CH, st);
     return;
   }
@@ -225,6 +250,7 @@ export function drawFrame(ctx, video, result, t, info) {
   const lab = `${Math.round(cur.angle)}°`; ctx.font = font(600, 50 * u); const bw = ctx.measureText(lab).width + 56 * u;
   glass(ctx, video, 56 * u, hy + hh + 40 * u, bw, 86 * u, 43 * u, 0.7);
   text(ctx, lab, 56 * u + bw / 2, hy + hh + 83 * u, font(600, 50 * u), "#fff", "center", "middle");
+  st.mk = mk;
   drawBottomPanel(ctx, H + (+ctx.canvas.dataset.gap || 0), CW, st);
 }
 
@@ -311,6 +337,52 @@ function graphSetup({ s, jump, result }) {
 const K = { cyan: "#28c8e6", lime: "#b6f03c", pink: "#ff468c", wait: "#5f5c6e" };
 const STAT = { ok: K.lime, warn: C.orange, bad: K.pink, wait: K.wait };
 
+// Coach marks per exercise: reference line, colours for the angle bones and the torso, facing direction.
+const HINGE = new Set(["barbellrows", "rows", "deadlifts"]);
+const MIDFOOT = new Set(["ohp", "squats", "sumosquats"]);
+const HANGING = new Set(["dips", "pullups"]);
+function facing(result) {           // +1 = lifter faces right in the image, -1 = left (toe ahead of heel)
+  if (result.__face) return result.__face;
+  let sum = 0;
+  for (const p of result.points) {
+    if (p.foot && p.heel) sum += p.foot[0] - p.heel[0];
+    else if (p.wrist && p.hip) sum += (p.wrist[0] - p.hip[0]) * 0.2;
+  }
+  return (result.__face = sum >= 0 ? 1 : -1);
+}
+function coachMarks(result, ex, jump, cur, r, t, inSet) {
+  const key = result.meta.exercise, face = facing(result);
+  const upper = ex.joints.includes("elbow") || ex.joints.includes("wrist");
+  const chk = (k) => r?.checks?.find((c) => c.key === k);
+  // angle bones: status of the check that belongs to the current phase
+  let armCol = K.lime;
+  if (inSet && r) {
+    const ph = cur.phase;
+    const c = ph === "eccentric" ? chk("ecc") : ph === "closed" ? chk("closed") : ph === "open" ? chk("open") : null;
+    if (c) armCol = STAT[c.status] || K.lime;
+  }
+  // torso: drift from where it started (hinges) or leaning back (presses from the shoulders)
+  let torsoCol = null, ref = null;
+  const leanAt = (tt) => { const s = result.series; let lo = 0, hi = s.length - 1; while (lo < hi) { const m = (lo + hi) >> 1; if (s[m].t < tt) lo = m + 1; else hi = m; } return s[lo]; };
+  if (HINGE.has(key) && r) {
+    const s0 = leanAt(r.tStart), p0 = result.points[result.series.indexOf(s0)] || {};
+    if (p0.shoulder && p0.hip) {
+      const dx = p0.shoulder[0] - p0.hip[0], dy = p0.shoulder[1] - p0.hip[1], n = Math.hypot(dx, dy) || 1;
+      ref = { kind: "torso", dx: dx / n, dy: dy / n };
+    }
+    const drift = Math.abs((cur.lean ?? 0) - (s0.lean ?? 0));
+    if (inSet) torsoCol = drift > 15 ? K.pink : drift > 8 ? C.orange : K.lime;
+  } else if (MIDFOOT.has(key)) {
+    ref = { kind: "vertical", at: "ankle" };
+    if (ex.startsBottom && inSet) torsoCol = cur.lean > 18 ? K.pink : cur.lean > 12 ? C.orange : K.lime;
+  } else if (HANGING.has(key) && r) {
+    const s0 = leanAt(r.tStart), p0 = result.points[result.series.indexOf(s0)] || {};
+    if (p0.shoulder) ref = { kind: "vertical", at: "shoulder", x: p0.shoulder[0] };
+  }
+  const front = result.meta.view === "front" || result.meta.view === "frontal";   // marks are for side views
+  return { face, upper, armCol, torsoCol: front ? null : torsoCol, ref: front ? null : ref, hinge: HINGE.has(key), bar: ex.track === "wrist", callouts: !front };
+}
+
 function repNumbers(r, ex, jump, t) {
   if (!r) return [];
   const after = (tt) => t >= tt - 0.01;
@@ -319,15 +391,19 @@ function repNumbers(r, ex, jump, t) {
     ["Air time", `${r.airTime.toFixed(2)} s`, after(r.tLand)], ["Hip rise", `${Math.round(r.jumpCm)} cm`, after(r.tLand)],
     ["Landing knee", `${Math.round(r.landKnee)}°`, after(r.tEnd)], ["Stick", `${r.stabilize.toFixed(1)} s`, after(r.tEnd)],
   ];
-  const push = ex.type === "push";
+  const push = ex.type === "push", sp = `${r.speedLoss > 0 ? "−" : "+"}${Math.abs(Math.round(r.speedLoss))}%`;
+  if (ex.startsBottom) return [
+    ["Press time", `${r.con.toFixed(1)} s`, after(r.tTop ?? r.tEnd)], ["Lockout angle", `${Math.round(r.openAngle)}°`, after(r.tTop ?? r.tEnd)],
+    ["Lockout hold", `${r.hold.toFixed(1)} s`, after(r.tEnd)], ["Lowering time", `${r.ecc.toFixed(1)} s`, after(r.tEnd)],
+    ["Range", `${Math.round(r.rom)}°`, after(r.tEnd)], ["Press speed vs best", sp, after(r.tEnd)]];
+  if (push) return [
+    ["Lowering time", `${r.ecc.toFixed(1)} s`, after(r.tBottom)], [ex.closedLabel, `${Math.round(r.closedAngle)}°`, after(r.tBottom)],
+    ["Bottom pause", `${r.hold.toFixed(1)} s`, after(r.tEnd)], ["Lifting time", `${r.con.toFixed(1)} s`, after(r.tEnd)],
+    ["Range", `${Math.round(r.rom)}°`, after(r.tEnd)], ["Speed vs best", sp, after(r.tEnd)]];
   return [
-    ...(ex.startsBottom
-      ? [["Lowering", `${r.ecc.toFixed(1)} s`, after(r.tEnd)], [ex.closedLabel, `${Math.round(r.closedAngle)}°`, after(r.tStart)],
-         ["Lockout hold", `${r.hold.toFixed(1)} s`, after(r.tEnd)], ["Pressing", `${r.con.toFixed(1)} s`, after(r.tTop ?? r.tEnd)]]
-      : [["Lowering", `${r.ecc.toFixed(1)} s`, after(push ? r.tBottom : r.tEnd)], [ex.closedLabel, `${Math.round(r.closedAngle)}°`, after(r.tBottom)],
-         ["Turnaround", `${r.hold.toFixed(1)} s`, after(r.tEnd)], ["Lifting", `${r.con.toFixed(1)} s`, after(push ? r.tEnd : r.tBottom)]]),
-    ["Range", `${Math.round(r.rom)}°`, after(r.tEnd)], ["Speed vs best", `${r.speedLoss > 0 ? "−" : "+"}${Math.abs(Math.round(r.speedLoss))}%`, after(r.tEnd)],
-  ];
+    ["Pull time", `${r.con.toFixed(1)} s`, after(r.tBottom)], [`${ex.angleName} at top`, `${Math.round(r.closedAngle)}°`, after(r.tBottom)],
+    ["Squeeze hold", `${r.hold.toFixed(1)} s`, after(r.tEnd)], ["Lowering time", `${r.ecc.toFixed(1)} s`, after(r.tEnd)],
+    ["Range", `${Math.round(r.rom)}°`, after(r.tEnd)], ["Pull speed vs best", sp, after(r.tEnd)]];
 }
 function checkKnown(c, r, ex, jump, t) {
   if (!r) return false;
@@ -373,21 +449,31 @@ function drawCoachPanel(ctx, x0, PW, CH, st) {
   const { t, i, cur, s, reps, curRep, rep, inSet, jump, ex, info, result } = st;
   const u = Math.min(PW / 600, CH / 1920);
   const X = x0 + 34 * u, XR = x0 + PW - 34 * u;
-  ctx.fillStyle = "#16151d"; ctx.fillRect(x0, 0, PW, CH);
-  ctx.fillStyle = "rgba(255,255,255,.06)"; ctx.fillRect(x0, 0, 2 * u, CH);
+  // backdrop: the edge of the video next to the panel, blurred and tinted
+  ctx.save(); ctx.beginPath(); ctx.rect(x0, 0, PW, CH); ctx.clip();
+  const vid = st.video;
+  if (supportsFilter && vid && vid.videoWidth) {
+    ctx.filter = "blur(30px)";
+    const sw = Math.min(vid.videoWidth, vid.videoWidth * (PW / x0));
+    ctx.drawImage(vid, vid.videoWidth - sw, 0, sw, vid.videoHeight, x0 - 40 * u, -40 * u, PW + 80 * u, CH + 80 * u);
+    ctx.filter = "none";
+    ctx.fillStyle = "rgba(38,34,52,.78)";
+  } else ctx.fillStyle = "#1f1c2a";
+  ctx.fillRect(x0, 0, PW, CH); ctx.restore();
+  ctx.save(); ctx.translate(0, 26 * u);    // same vertical rhythm as the hand-made panel
   const started = curRep > 0;
   const ri = Math.max(0, curRep - 1), r = reps[ri];
   const word = jump ? "jump" : "rep";
   // title + score
-  ctx.save(); ctx.font = font(800, 46 * u);
+  ctx.save(); ctx.font = tfont(54 * u);
   const title = (info.title || ex.name).toUpperCase();
-  let fs = 46; while (fs > 26 && ctx.measureText(title).width > PW - 190 * u) { fs -= 2; ctx.font = font(800, fs * u); }
+  let fs = 54; while (fs > 28 && ctx.measureText(title).width > PW - 190 * u) { fs -= 2; ctx.font = tfont(fs * u); }
   ctx.restore();
-  text(ctx, title, X, 74 * u, font(800, fs * u), "#fff");
+  text(ctx, title, X, 80 * u, tfont(fs * u), "#fff");
   const done = r && t >= r.tEnd - 0.01;
   text(ctx, "/100", XR, 76 * u, font(500, 20 * u), K.cyan, "right");
   ctx.font = font(800, 58 * u);
-  text(ctx, done ? String(r.score) : "–", XR - 50 * u, 80 * u, font(800, 58 * u), "#fff", "right");
+  text(ctx, done ? String(r.score) : "–", XR - 50 * u, 82 * u, tfont(62 * u), "#fff", "right");
   const viewTxt = result.meta.view === "front" || result.meta.view === "frontal" ? "front view" : "side view";
   text(ctx, `${viewTxt}  ·  ${word} ${started ? curRep : 0} of ${reps.length}  ·  ${info.loadText || ""}`, X, 118 * u, font(400, 21 * u), C.grey);
   // phase tabs
@@ -396,7 +482,7 @@ function drawCoachPanel(ctx, x0, PW, CH, st) {
   tabs.forEach(([key, name], j) => {
     const bx = X + j * (tw + 6 * u), on = inSet && key === cur.phase;
     ctx.fillStyle = on ? K.cyan : "rgba(255,255,255,.08)"; ctx.fillRect(bx, y, tw, 46 * u);
-    text(ctx, name.toLowerCase(), bx + tw / 2, y + 24 * u, font(600, 22 * u), on ? "#0a141c" : "#fff", "center", "middle");
+    text(ctx, name.toLowerCase(), bx + tw / 2, y + 24 * u, cfont(500, 25 * u), on ? "#0a141c" : "#fff", "center", "middle");
   });
   // rep score cards
   y = 214 * u; const cw = (XR - X - 16 * u) / 3;
@@ -413,7 +499,7 @@ function drawCoachPanel(ctx, x0, PW, CH, st) {
   // graph: main angle (or hip height) over the set, with rep markers and a speed strip
   y = 342 * u;
   const g = graphSetup(st);
-  text(ctx, jump ? "Hip height" : `${ex.angleName} angle`, X, y, font(700, 28 * u), "#fff");
+  text(ctx, jump ? "Hip height" : `${ex.angleName} angle`, X, y, cfont(700, 30 * u), "#fff");
   text(ctx, `${Math.max(0, t - result.meta.setStart).toFixed(1)} of ${Math.round(result.meta.setEnd - result.meta.setStart)} s`, XR, y, font(400, 19 * u), C.grey, "right");
   const gx0 = X + 46 * u, gx1 = XR, gy0 = y + 26 * u, gy1 = y + 186 * u, vy0 = gy1 + 12 * u, vy1 = gy1 + 70 * u;
   const T0 = Math.max(g.t0, result.meta.setStart - 1), T1 = Math.min(g.t1, result.meta.setEnd + 1);
@@ -441,49 +527,72 @@ function drawCoachPanel(ctx, x0, PW, CH, st) {
   y = 650 * u;
   const v = inSet ? cur.speed || 0 : 0, rising = jump ? (cur.vy || 0) > 0 : cur.phase === "concentric";
   const sp = v.toFixed(2);
-  text(ctx, sp, X, y + 108 * u, font(800, 112 * u), "#fff");
-  ctx.font = font(800, 112 * u); const spw = ctx.measureText(sp).width;
-  text(ctx, "m/s", X + spw + 12 * u, y + 108 * u, font(500, 24 * u), "#fff");
+  text(ctx, sp, X, y + 120 * u, tfont(120 * u), "#fff");
+  ctx.font = tfont(120 * u); const spw = ctx.measureText(sp).width;
+  text(ctx, "m/s", X + spw + 12 * u, y + 120 * u, font(500, 22 * u), "#fff");
   const state = v < 0.08 ? "holding" : rising ? (jump ? "going up" : "lifting") : (jump ? "coming down" : "lowering");
-  text(ctx, "speed now", X + spw + 80 * u, y + 46 * u, font(400, 19 * u), C.grey);
-  text(ctx, state, X + spw + 80 * u, y + 80 * u, font(700, 28 * u), K.cyan);
+  text(ctx, (st.mk || {}).bar ? "bar speed now" : "speed now", X + spw + 80 * u, y + 56 * u, font(400, 19 * u), C.grey);
+  text(ctx, state, X + spw + 80 * u, y + 90 * u, cfont(700, 30 * u), K.cyan);
   // rep numbers
   y = 820 * u;
-  text(ctx, `${word[0].toUpperCase() + word.slice(1)} ${started ? curRep : 1} numbers`, X, y, font(700, 28 * u), "#fff");
+  text(ctx, `${word[0].toUpperCase() + word.slice(1)} ${started ? curRep : 1} numbers`, X, y, cfont(700, 30 * u), "#fff");
   ctx.fillStyle = "rgba(255,255,255,.18)"; ctx.fillRect(X, y + 16 * u, XR - X, 2 * u);
   const ncol = XR - X > 900 * u ? 3 : 2;
   repNumbers(started ? r : null, ex, jump, t).forEach(([lab, val, known], j) => {
     const cx = X + (j % ncol) * ((XR - X) / ncol), cy = y + 56 * u + Math.floor(j / ncol) * 72 * u;
-    text(ctx, lab, cx, cy, font(400, 20 * u), C.grey);
-    text(ctx, known ? val : "…", cx, cy + 38 * u, font(800, 34 * u), "#fff");
+    text(ctx, lab, cx, cy, font(400, 21 * u), C.grey);
+    text(ctx, known ? val : "...", cx, cy + 40 * u, cfont(700, 40 * u), "#fff");
   });
   // live values
   y = 1110 * u;
-  text(ctx, "Live", X, y, font(700, 28 * u), "#fff"); text(ctx, "now", XR, y, font(400, 19 * u), C.grey, "right");
+  text(ctx, "Live", X, y, cfont(700, 30 * u), "#fff"); text(ctx, "now", XR, y, font(400, 19 * u), C.grey, "right");
   ctx.fillStyle = "rgba(255,255,255,.18)"; ctx.fillRect(X, y + 16 * u, XR - X, 2 * u);
-  const live = [[`${jump ? "Knee" : ex.angleName} angle`, `${Math.round(cur.angle)}°`, C.green], ...liveStats(st).slice(1, 3).map(([l, val, un, col]) => [l, `${val}${un === "°" ? "°" : " " + un}`, col]), ["Speed", `${v.toFixed(2)} m/s`, C.blue]];
-  live.forEach(([lab, val, col], j) => {
-    const yy = y + 52 * u + j * 40 * u;
-    ctx.fillStyle = col; ctx.beginPath(); ctx.arc(X + 8 * u, yy - 7 * u, 7 * u, 0, 7); ctx.fill();
-    text(ctx, lab, X + 26 * u, yy, font(400, 22 * u), "#fff");
-    text(ctx, val, XR, yy, font(800, 26 * u), col, "right");
+  const mk = st.mk || {};
+  const live = jump || !mk.callouts
+    ? jump ? [[0, "Knee angle", `${Math.round(cur.angle)}°`, C.green], ...liveStats(st).slice(1, 3).map(([l, val, un, col]) => [0, l, `${val}${un === "°" ? "°" : " " + un}`, col]), [0, "Speed", `${v.toFixed(2)} m/s`, C.blue]]
+      : [[0, `${ex.angleName} angle`, `${Math.round(cur.angle)}°`, C.green], ...liveStats(st).slice(1, 3).map(([l, val, un, col]) => [0, l, `${val}${un === "°" ? "°" : " " + un}`, col]), [0, mk.bar ? "Bar speed" : "Speed", `${v.toFixed(2)} m/s`, K.cyan]]
+    : [[1, `${ex.angleName}`, `${Math.round(cur.angle)}°`, mk.armCol || K.lime],
+       mk.upper ? [2, "Upper arm vs torso", `${Math.round(cur.armTorso)}°`, C.purple] : [0, "Range", `${r && started ? Math.round(r.rom) : 0}°`, C.purple],
+       mk.hinge ? [3, "Torso angle (from floor)", `${Math.round(90 - (cur.lean || 0))}°`, mk.torsoCol || K.lime]
+         : [3, "Torso lean", Number.isFinite(cur.lean) ? `${Math.round(cur.lean)}°` : "–", mk.torsoCol || K.lime],
+       [0, mk.bar ? "Bar speed" : "Speed", `${v.toFixed(2)} m/s`, K.cyan]];
+  live.forEach(([n, lab, val, col], j) => {
+    const yy = y + 54 * u + j * 40 * u;
+    if (n) {
+      ctx.fillStyle = col; ctx.beginPath(); ctx.arc(X + 14 * u, yy - 8 * u, 14 * u, 0, 7); ctx.fill();
+      text(ctx, String(n), X + 14 * u, yy - 7 * u, font(700, 17 * u), "#141414", "center", "middle");
+    } else { ctx.fillStyle = col; ctx.beginPath(); ctx.arc(X + 14 * u, yy - 8 * u, 7 * u, 0, 7); ctx.fill(); }
+    text(ctx, lab, X + 44 * u, yy, font(400, 22 * u), "#fff");
+    text(ctx, val, XR, yy, cfont(700, 29 * u), col, "right");
   });
   // checks
   y = 1330 * u;
-  text(ctx, `${word[0].toUpperCase() + word.slice(1)} ${started ? curRep : 1} checks`, X, y, font(700, 28 * u), "#fff"); text(ctx, "scored", XR, y, font(400, 19 * u), C.grey, "right");
+  text(ctx, `${word[0].toUpperCase() + word.slice(1)} ${started ? curRep : 1} checks`, X, y, cfont(700, 30 * u), "#fff"); text(ctx, "scored", XR, y, font(400, 19 * u), C.grey, "right");
   ctx.fillStyle = "rgba(255,255,255,.18)"; ctx.fillRect(X, y + 16 * u, XR - X, 2 * u);
   (r?.checks || []).forEach((c, j) => {
     const yy = y + 54 * u + j * 42 * u, known = started && checkKnown(c, r, ex, jump, t);
     ctx.fillStyle = known ? STAT[c.status] : STAT.wait; ctx.fillRect(X, yy - 18 * u, 18 * u, 18 * u);
     text(ctx, c.label, X + 32 * u, yy, font(400, 22 * u), known ? "#fff" : C.grey);
-    text(ctx, known ? c.value : "waiting", XR, yy, known ? font(700, 24 * u) : font(400, 19 * u), known ? STAT[c.status] : C.grey, "right");
+    text(ctx, known ? c.value : "waiting", XR, yy, known ? cfont(700, 28 * u) : font(400, 19 * u), known ? STAT[c.status] : C.grey, "right");
   });
   // set average + cue banner
-  if (result.summary.avgScore != null) text(ctx, `Set average ${result.summary.avgScore}/100`, X, CH - 150 * u, font(400, 20 * u), C.grey);
+  if (result.summary.avgScore != null) {
+    const lost = {};
+    for (const rr of reps) for (const c of rr.checks || []) lost[c.label] = (lost[c.label] || 0) + (c.max - c.pts);
+    const worst = Object.entries(lost).sort((a, b) => b[1] - a[1])[0];
+    text(ctx, `Set average ${result.summary.avgScore}/100${worst && worst[1] > 0 ? `  ·  most points lost: ${worst[0].toLowerCase()}` : ""}`, X, CH - 320 * u, font(400, 20 * u), C.grey);
+  }
   const [cue, bg, fg = "#0e0e14"] = cueFor(st);
-  ctx.fillStyle = bg; ctx.fillRect(X, CH - 124 * u, XR - X, 76 * u);
-  ctx.save(); ctx.font = font(800, 28 * u); let cs = 28; while (cs > 16 && ctx.measureText(cue).width > XR - X - 36 * u) { cs -= 1; ctx.font = font(800, cs * u); } ctx.restore();
-  text(ctx, cue, X + 18 * u, CH - 86 * u, font(800, cs * u), fg, "left", "middle");
+  ctx.fillStyle = bg; ctx.fillRect(X, CH - 292 * u, XR - X, 72 * u);
+  ctx.save(); ctx.font = cfont(700, 31 * u); let cs = 31; while (cs > 16 && ctx.measureText(cue).width > XR - X - 36 * u) { cs -= 1; ctx.font = cfont(700, cs * u); } ctx.restore();
+  text(ctx, cue, X + 18 * u, CH - 255 * u, cfont(700, cs * u), fg, "left", "middle");
+  // legend
+  const refTxt = !mk.ref ? "" : mk.ref.kind === "torso" ? " · dashed line = start torso angle" : mk.ref.at === "ankle" ? " · dashed line = mid-foot" : " · dashed line = start shoulder";
+  [jump ? "Lines: white = body, orange = knees caving" : "Lines: lime = good, orange/pink = fix this phase",
+   jump ? "Hip height and speed from the body landmarks" : `Dotted trail = ${mk.bar ? "bar" : ex.track} path${refTxt}`,
+   `Angles ±5° (${result.meta.view === "front" || result.meta.view === "frontal" ? "front" : "side"} view)${mk.bar ? "; bar = wrist position" : ""}`]
+    .forEach((ln, j) => text(ctx, ln, X, CH - 162 * u + j * 32 * u, font(400, 20 * u), C.grey));
+  ctx.restore();
 }
 
 /** summary card drawn over a blurred copy of `bg` (a canvas or video) */
@@ -565,6 +674,7 @@ export async function exportVideo(video, result, info, { onProgress = () => {}, 
   const sz = canvasSize(video.videoWidth, video.videoHeight, layout, aspect);
   cv.width = sz.w; cv.height = sz.h; cv.dataset.layout = sz.layout;
   const ctx = cv.getContext("2d");
+  await ensureFonts();
   const types = ["video/mp4;codecs=avc1", "video/mp4", "video/webm;codecs=vp9", "video/webm"];
   const mimeType = types.find((t) => window.MediaRecorder && MediaRecorder.isTypeSupported(t));
   if (!mimeType) throw new Error("This browser can't record video. Try Chrome, Edge or Safari.");

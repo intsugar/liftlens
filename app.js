@@ -1,10 +1,10 @@
 // LiftLens UI controller
-import { EXERCISES } from "./exercises.js?v=28";
-import { analyze } from "./analysis.js?v=28";
-import { trackVideo, loadModel } from "./pose.js?v=28";
-import { timeline, tempoChart, romChart, speedChart, progressChart, barChart, COLORS } from "./charts.js?v=28";
-import { analyzeJumps } from "./jumps.js?v=28";
-import { drawFrame, drawBare, drawSummary, exportVideo, exportSnapshot, canvasSize, pickLayout, MAX_TALL, PANEL_BELOW } from "./overlay.js?v=28";
+import { EXERCISES } from "./exercises.js?v=30";
+import { analyze } from "./analysis.js?v=30";
+import { trackVideo, loadModel } from "./pose.js?v=30";
+import { timeline, tempoChart, romChart, speedChart, progressChart, barChart, COLORS } from "./charts.js?v=30";
+import { analyzeJumps } from "./jumps.js?v=30";
+import { drawFrame, drawBare, drawSummary, exportVideo, exportSnapshot, canvasSize, pickLayout, MAX_TALL, PANEL_BELOW, ensureFonts } from "./overlay.js?v=30";
 
 const $ = (id) => document.getElementById(id);
 const STORE = "liftlens.sessions.v1", PREFS = "liftlens.prefs.v1";
@@ -588,6 +588,9 @@ $("h-import").addEventListener("change", async (e) => {
   } catch (err) { alert(err.message); }
   e.target.value = "";
 });
+
+// redraw once the coach-panel fonts arrive
+ensureFonts().then(() => { if (state.result) paint(); });
 
 // test hook
 window.__liftlens = { state, analyze, runAnalysis };
