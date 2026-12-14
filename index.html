@@ -7,7 +7,7 @@
   <meta name="description" content="Upload a lifting video and get rep-by-rep range of motion, tempo, time under tension, speed and coaching notes. Runs entirely on your device.">
   <meta name="theme-color" content="#0d0d10">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='26' fill='none' stroke='%2334d359' stroke-width='8' stroke-dasharray='120 200' transform='rotate(-90 32 32)'/%3E%3Ccircle cx='32' cy='32' r='8' fill='%23fff'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="app.css?v=22">
+  <link rel="stylesheet" href="app.css?v=25">
 </head>
 <body>
   <header class="top">
@@ -34,8 +34,16 @@
 
         <p id="ff-note" class="muted small" hidden>Heads up: Firefox on phones can't read video frames, so tracking won't work there. Use Chrome (or Safari on iPhone).</p>
         <div class="grid-form">
-          <label>Exercise
-            <select id="exercise"></select>
+          <div class="field">
+            <span class="field-label">Exercise</span>
+            <div class="ex-pick">
+              <select id="exercise" class="ex-native" tabindex="-1" aria-hidden="true"></select>
+              <button type="button" class="ex-btn" id="ex-btn" aria-haspopup="listbox" aria-expanded="false"><span id="ex-btn-label">Dips</span><span class="ex-chev">⌄</span></button>
+              <div class="ex-menu" id="ex-menu" role="listbox" hidden></div>
+            </div>
+          </div>
+          <label>Date
+            <input id="date" type="date">
           </label>
           <label id="other-wrap" hidden>Exercise name <span class="muted small">(optional)</span>
             <input id="other-name" type="text" maxlength="40" placeholder="e.g. Lateral raises">
@@ -45,9 +53,6 @@
           </label>
           <label id="ecc-wrap">Lowering target (s)
             <input id="ecc" type="number" min="0.5" max="8" step="0.5" value="2.5">
-          </label>
-          <label>Date
-            <input id="date" type="date">
           </label>
         </div>
         <label class="toggle fast"><input type="checkbox" id="fast"> <span><b>Fast mode</b>: about 2× faster. Tracks 15 frames per second instead of 30, with results virtually the same. Recommended on phones.</span></label>
@@ -96,13 +101,16 @@
 
         <div class="card">
           <div class="hero">
-            <div class="score-ring" id="score-ring"><svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="52" class="trk"/><circle cx="60" cy="60" r="52" class="val" id="score-arc"/></svg><div><b id="score">–</b><span>/100</span></div></div>
-            <div>
+            <div class="hero-text">
               <div class="eyebrow" id="res-eyebrow"></div>
               <h2 id="res-title"></h2>
-              <p class="muted" id="res-sub"></p>
+            </div>
+            <div class="score-box">
+              <div class="score-label">SCORE</div>
+              <div class="score-ring" id="score-ring"><svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="52" class="trk"/><circle cx="60" cy="60" r="52" class="val" id="score-arc"/></svg><div><b id="score">–</b><span>/100</span></div></div>
             </div>
           </div>
+          <p class="muted" id="res-sub"></p>
           <div class="kpis" id="kpis"></div>
         </div>
 
@@ -184,6 +192,6 @@
   </main>
 
   <footer class="foot muted small" id="disclaimer">LiftLens runs entirely in your browser. Videos are never uploaded. Google MediaPipe, which does the pose tracking, sends Google anonymous usage and performance metrics (<a href="https://policies.google.com/privacy" target="_blank" rel="noopener">privacy policy</a>). Not medical advice; stop if anything hurts.</footer>
-  <script type="module" src="app.js?v=21"></script>
+  <script type="module" src="app.js?v=24"></script>
 </body>
 </html>

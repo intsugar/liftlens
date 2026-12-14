@@ -60,15 +60,20 @@ label.inline input { width: 90px; }
 .toggle { flex-direction: row; align-items: center; gap: 6px; white-space: nowrap; }
 .toggle input { accent-color: var(--green); }
 
-.hero { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
+.hero { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+.hero-text { flex: 1; min-width: 0; }
+.hero-text h2 { margin: 4px 0 0; }
+.score-box { flex: none; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.score-label { font-size: 12px; font-weight: 600; letter-spacing: .14em; color: var(--muted); }
+#res-sub { margin: 10px 0 0; }
 .eyebrow { font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
-.score-ring { position: relative; width: 112px; height: 112px; flex: none; }
+.score-ring { position: relative; width: 104px; height: 104px; flex: none; }
 .score-ring svg { width: 100%; height: 100%; transform: rotate(-90deg); }
 .score-ring circle { fill: none; stroke-width: 10; stroke-linecap: round; }
 .score-ring .trk { stroke: #2b2b33; }
 .score-ring .val { stroke: var(--green); stroke-dasharray: 327; stroke-dashoffset: 327; transition: stroke-dashoffset .8s; }
 .score-ring div { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
-.score-ring b { font-size: 34px; }
+.score-ring b { font-size: 32px; }
 .score-ring span { color: var(--muted); font-size: 13px; margin-top: 12px; }
 .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-top: 16px; }
 .kpi { background: var(--panel2); border-radius: 14px; padding: 12px 14px; }
@@ -144,3 +149,31 @@ html { scroll-behavior: smooth; }
 .dl-row { display: flex; gap: 8px; margin-top: 6px; }
 .btn.dl { flex: 1 1 auto; padding: 5px 10px; font-size: 13px; border-radius: 9px; white-space: nowrap; min-width: 0; }
 #export-status:not(:empty) { display: block; margin-top: 4px; }
+
+/* compact exercise picker */
+.field { display: flex; flex-direction: column; gap: 6px; }
+.field-label { color: var(--muted); font-size: 14px; }
+.ex-pick { position: relative; }
+.ex-native { position: absolute; left: 0; bottom: 0; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.ex-btn { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 40px; padding: 0 12px;
+  background: var(--panel2); border: 1px solid var(--line); border-radius: 10px; color: var(--fg); font: inherit; font-size: 15px; cursor: pointer; text-align: left; }
+.ex-btn[aria-expanded="true"] { border-color: var(--green); }
+.ex-chev { color: var(--muted); font-size: 16px; line-height: 1; margin-top: -6px; }
+.ex-menu { position: absolute; z-index: 20; left: 0; right: 0; top: calc(100% + 4px); max-height: min(52vh, 380px); overflow-y: auto;
+  background: #1b1b21; border: 1px solid var(--line); border-radius: 12px; padding: 4px; box-shadow: 0 12px 30px rgba(0,0,0,.5); }
+.ex-group { font-size: 10.5px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); padding: 8px 10px 3px; }
+.ex-opt { display: block; width: 100%; text-align: left; background: none; border: 0; color: var(--fg); font: inherit; font-size: 14px;
+  padding: 7px 10px; border-radius: 8px; cursor: pointer; }
+.ex-opt:hover { background: rgba(255,255,255,.06); }
+.ex-opt.on { background: rgba(52,211,89,.14); color: var(--green); }
+.ex-opt.on::after { content: "✓"; float: right; }
+
+/* setup form: two compact columns (Exercise + Date, Load + Lowering target) */
+.grid-form { grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 10px; max-width: 560px; }
+.grid-form #other-wrap { grid-column: 1 / -1; }
+.grid-form label, .grid-form .field { font-size: 13px; }
+.grid-form input, .grid-form select, .grid-form .ex-btn { font-size: 14px; height: 38px; padding-top: 0; padding-bottom: 0; }
+.grid-form .ex-btn { height: 38px; }
+.grid-form .row select { width: 58px; padding: 0 6px; }
+.grid-form input[type=date] { padding-right: 6px; }
+.grid-form .field-label { font-size: 13px; }

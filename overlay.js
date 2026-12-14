@@ -1,6 +1,6 @@
 // Draws the analysis overlay (skeleton, angle arc, header, glass stats panel, live graph)
 // on a canvas over the video, and the end-of-set summary card. Also exports the result as a video.
-import { EXERCISES } from "./exercises.js?v=21";
+import { EXERCISES } from "./exercises.js?v=24";
 
 const C = { green: "#34d359", blue: "#409fff", yellow: "#ffcc00", purple: "#bf78ff", orange: "#ff9f0a", red: "#ff5046", grey: "#a0a0a8", white: "#fff" };
 const FONT = "Inter, ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
@@ -580,12 +580,26 @@ export async function exportVideo(video, result, info, { onProgress = () => {}, 
   video.muted = true; video.playbackRate = 1;
   await video.play();
   await new Promise((resolve) => {
-    const tick = () => {
+    // Stop at the end of the set. The per-frame callback alone can stall: when the set ends at the very end
+    // of the file there is no "next frame" to wake it up, so the video's "ended" event and a 250 ms check
+    // also finish the recording.
+    let done = false, watch = 0;
+    const atEnd = () => video.currentTime >= endT - 0.04 || video.ended;
+    const finish = () => {
+      if (done) return; done = true;
+      clearInterval(watch); video.removeEventListener("ended", finish); video.pause();
       drawFrame(ctx, video, result, video.currentTime, info);
-      onProgress(Math.min(0.95, (video.currentTime - result.meta.setStart + 1.5) / (endT - result.meta.setStart + 1.5) * 0.85));
-      if (video.currentTime >= endT || video.ended) { video.pause(); resolve(); return; }
+      resolve();
+    };
+    const tick = () => {
+      if (done) return;
+      drawFrame(ctx, video, result, video.currentTime, info);
+      onProgress(Math.min(0.85, (video.currentTime - result.meta.setStart + 1.5) / (endT - result.meta.setStart + 1.5) * 0.85));
+      if (atEnd()) return finish();
       video.requestVideoFrameCallback ? video.requestVideoFrameCallback(tick) : requestAnimationFrame(tick);
     };
+    video.addEventListener("ended", finish);
+    watch = setInterval(() => { if (atEnd() || video.paused) finish(); }, 250);
     tick();
   });
   const snap = document.createElement("canvas"); snap.width = cv.width; snap.height = cv.height;

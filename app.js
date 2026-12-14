@@ -1,10 +1,10 @@
 // LiftLens UI controller
-import { EXERCISES } from "./exercises.js?v=21";
-import { analyze } from "./analysis.js?v=21";
-import { trackVideo, loadModel } from "./pose.js?v=21";
-import { timeline, tempoChart, romChart, speedChart, progressChart, barChart, COLORS } from "./charts.js?v=21";
-import { analyzeJumps } from "./jumps.js?v=21";
-import { drawFrame, drawBare, drawSummary, exportVideo, exportSnapshot, canvasSize, pickLayout, MAX_TALL, PANEL_BELOW } from "./overlay.js?v=21";
+import { EXERCISES } from "./exercises.js?v=24";
+import { analyze } from "./analysis.js?v=24";
+import { trackVideo, loadModel } from "./pose.js?v=24";
+import { timeline, tempoChart, romChart, speedChart, progressChart, barChart, COLORS } from "./charts.js?v=24";
+import { analyzeJumps } from "./jumps.js?v=24";
+import { drawFrame, drawBare, drawSummary, exportVideo, exportSnapshot, canvasSize, pickLayout, MAX_TALL, PANEL_BELOW } from "./overlay.js?v=24";
 
 const $ = (id) => document.getElementById(id);
 const STORE = "liftlens.sessions.v1", PREFS = "liftlens.prefs.v1";
@@ -27,18 +27,49 @@ $("ff-note").hidden = !/Firefox/i.test(navigator.userAgent) || !/Android|Mobile/
 const isJump = (k) => EXERCISES[k]?.type === "jump";
 const syncForm = () => { $("ecc-wrap").hidden = isJump(exSel.value); $("other-wrap").hidden = exSel.value !== "other"; };
 exSel.addEventListener("change", syncForm); syncForm();
+
+// ---------- compact exercise picker ----------
+const EX_GROUPS = [["Push", ["dips", "pushups", "bench", "ohp", "skullcrushers"]], ["Pull", ["pullups", "rows", "barbellrows", "curls"]],
+  ["Legs", ["squats", "sumosquats", "deadlifts", "legcurls", "nordics", "calfraises"]], ["Jump", ["boxjumps"]], ["", ["other"]]];
+const exBtn = $("ex-btn"), exMenu = $("ex-menu");
+function buildExMenu() {
+  exMenu.replaceChildren();
+  const listed = new Set(EX_GROUPS.flatMap(([, ks]) => ks));
+  const groups = EX_GROUPS.map(([g, ks]) => [g, ks.filter((k) => EXERCISES[k])]);
+  const rest = Object.keys(EXERCISES).filter((k) => !listed.has(k));
+  if (rest.length) groups.splice(groups.length - 1, 0, ["More", rest]);
+  for (const [g, ks] of groups) {
+    if (!ks.length) continue;
+    if (g) { const h = document.createElement("div"); h.className = "ex-group"; h.textContent = g; exMenu.appendChild(h); }
+    for (const k of ks) {
+      const b = document.createElement("button"); b.type = "button"; b.className = "ex-opt"; b.dataset.k = k; b.role = "option";
+      b.textContent = EXERCISES[k].name; exMenu.appendChild(b);
+    }
+  }
+}
+function syncExBtn() {
+  $("ex-btn-label").textContent = EXERCISES[exSel.value]?.name || "Choose exercise";
+  for (const b of exMenu.querySelectorAll(".ex-opt")) b.classList.toggle("on", b.dataset.k === exSel.value);
+}
+const openExMenu = (open) => {
+  exMenu.hidden = !open; exBtn.setAttribute("aria-expanded", open);
+  if (open) exMenu.querySelector(".ex-opt.on")?.scrollIntoView({ block: "nearest" });
+};
+buildExMenu(); syncExBtn();
+exBtn.addEventListener("click", (e) => { e.stopPropagation(); openExMenu(exMenu.hidden); });
+exMenu.addEventListener("click", (e) => {
+  const b = e.target.closest(".ex-opt"); if (!b) return;
+  exSel.value = b.dataset.k; exSel.dispatchEvent(new Event("change")); openExMenu(false);
+});
+document.addEventListener("click", (e) => { if (!exMenu.hidden && !e.target.closest(".ex-pick")) openExMenu(false); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") openExMenu(false); });
+exSel.addEventListener("change", syncExBtn);
 const DEFAULT_HTML = Object.fromEntries(["tl-desc", "c2-title", "c2-desc", "c3-title", "c3-desc", "c4-title", "c4-desc", "checks-legend"].map((id) => [id, $(id).innerHTML]));
 const setHTML = (id, html) => { $(id).innerHTML = html; };   // static strings only
 
 document.querySelectorAll(".tab").forEach((b) => b.addEventListener("click", () => showView(b.dataset.view)));
 function showView(v) {
-  const isJump = (k) => EXERCISES[k]?.type === "jump";
-const syncForm = () => { $("ecc-wrap").hidden = isJump(exSel.value); $("other-wrap").hidden = exSel.value !== "other"; };
-exSel.addEventListener("change", syncForm); syncForm();
-const DEFAULT_HTML = Object.fromEntries(["tl-desc", "c2-title", "c2-desc", "c3-title", "c3-desc", "c4-title", "c4-desc", "checks-legend"].map((id) => [id, $(id).innerHTML]));
-const setHTML = (id, html) => { $(id).innerHTML = html; };   // static strings only
-
-document.querySelectorAll(".tab").forEach((b) => { b.classList.toggle("on", b.dataset.view === v); b.setAttribute("aria-selected", b.dataset.view === v); });
+  document.querySelectorAll(".tab").forEach((b) => { b.classList.toggle("on", b.dataset.view === v); b.setAttribute("aria-selected", b.dataset.view === v); });
   $("view-analyze").hidden = v !== "analyze"; $("view-history").hidden = v !== "history";
   if (v === "history") renderHistory();
 }
