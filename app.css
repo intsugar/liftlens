@@ -16,7 +16,7 @@ h3 { font-size: 18px; margin: 0 0 6px; }
 b { font-weight: 600; }
 .top { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 16px; background: rgba(13,13,16,.85); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border-bottom: 1px solid var(--line); }
 .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 19px; }
-.logo { width: 26px; height: 26px; border-radius: 50%; border: 4px solid var(--green); border-right-color: transparent; transform: rotate(45deg); }
+.logo { width: 32px; height: 32px; display: block; object-fit: contain; }
 .tabs { display: flex; gap: 4px; background: var(--panel2); padding: 4px; border-radius: 999px; }
 .tab { border: 0; background: none; color: var(--muted); padding: 7px 16px; border-radius: 999px; font: inherit; font-weight: 500; cursor: pointer; }
 .tab.on { background: #34343e; color: #fff; }
