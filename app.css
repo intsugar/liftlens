@@ -101,16 +101,14 @@ th:first-child, td:first-child { text-align: left; }
 td .del { background: none; border: 0; color: var(--muted); cursor: pointer; font-size: 16px; }
 .method { color: var(--muted); font-size: 14px; }
 .foot { text-align: center; padding: 20px 14px 40px; }
-/* play controls: a small glass bar over the bottom of the video, same look as the label at the top */
-.controls.float { position: absolute; z-index: 2; height: 40px; margin: 0; padding: 0 10px 0 4px; box-sizing: border-box; gap: 8px;
-  background: rgba(18,18,20,.72); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
-  border: 1px solid rgba(255,255,255,.16); border-radius: 999px; color: #fff; font-size: 13px; }
-.controls.float .btn.icon { width: 32px; height: 32px; min-width: 32px; padding: 0; font-size: 13px; border-radius: 50%; }
-.controls.float select { height: 28px; padding: 0 6px; font-size: 13px; border-radius: 999px; background: rgba(255,255,255,.08); border: 0; color: #fff; width: auto; }
-.controls.float .toggle { font-size: 13px; gap: 5px; white-space: nowrap; }
-.controls.float .toggle input { width: 16px; height: 16px; }
-.controls.float.narrow { gap: 5px; padding-right: 6px; }
-.controls.float.narrow .toggle span { display: none; }      /* narrow video: checkbox only */
+/* play controls: a thin bar under the video (half the old height) */
+.controls.thin { height: 30px; margin: 4px 0; gap: 8px; font-size: 12px; }
+.controls.thin .btn.icon { width: 26px; height: 26px; min-width: 26px; padding: 0; font-size: 11px; border-radius: 50%; }
+.controls.thin select { height: 24px; padding: 0 6px; font-size: 12px; border-radius: 8px; width: auto; }
+.controls.thin .toggle { font-size: 12px; gap: 4px; white-space: nowrap; }
+.controls.thin .toggle input { width: 14px; height: 14px; }
+.controls.thin input[type=range] { height: 20px; }
+.controls.float { position: absolute; z-index: 2; margin: 0; padding: 0 8px; box-sizing: border-box; background: #0d0d10; }
 .seg { display: flex; gap: 4px; padding: 3px; margin: 0 auto 8px; width: max-content; background: rgba(255,255,255,.06); border-radius: 999px; }
 .seg button { border: 0; background: none; color: var(--muted); font: inherit; font-size: 13px; padding: 6px 14px; border-radius: 999px; cursor: pointer; }
 .seg button.on { background: rgba(255,255,255,.14); color: #fff; }

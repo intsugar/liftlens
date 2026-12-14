@@ -1,10 +1,10 @@
 // LiftLens UI controller
-import { EXERCISES } from "./exercises.js?v=17";
-import { analyze } from "./analysis.js?v=17";
-import { trackVideo, loadModel } from "./pose.js?v=17";
-import { timeline, tempoChart, romChart, speedChart, progressChart, barChart, COLORS } from "./charts.js?v=17";
-import { analyzeJumps } from "./jumps.js?v=17";
-import { drawFrame, drawBare, drawSummary, exportVideo, exportSnapshot, canvasSize, pickLayout, MAX_TALL, PANEL_BELOW } from "./overlay.js?v=17";
+import { EXERCISES } from "./exercises.js?v=21";
+import { analyze } from "./analysis.js?v=21";
+import { trackVideo, loadModel } from "./pose.js?v=21";
+import { timeline, tempoChart, romChart, speedChart, progressChart, barChart, COLORS } from "./charts.js?v=21";
+import { analyzeJumps } from "./jumps.js?v=21";
+import { drawFrame, drawBare, drawSummary, exportVideo, exportSnapshot, canvasSize, pickLayout, MAX_TALL, PANEL_BELOW } from "./overlay.js?v=21";
 
 const $ = (id) => document.getElementById(id);
 const STORE = "liftlens.sessions.v1", PREFS = "liftlens.prefs.v1";
@@ -347,7 +347,7 @@ function sizeCanvas() {
     const full = video.videoHeight / video.videoWidth;
     const tall = Math.min(full, MAX_TALL);
     // keep 3:5 and the full body; narrow the player only as much as needed to fit the screen
-    cssW = Math.min(bw, availH / (tall + PANEL_BELOW));
+    cssW = Math.min(bw, (availH - CONTROLS_H) / (tall + PANEL_BELOW));   // controls bar sits between video and stats
     sz = canvasSize(video.videoWidth, video.videoHeight, "below", 0, tall);
   } else {
     const bh = window.innerHeight * 0.8;
@@ -355,14 +355,14 @@ function sizeCanvas() {
     sz = canvasSize(video.videoWidth, video.videoHeight, layout, bw / bh);
     cssW = Math.min(bw, (bh * sz.w) / sz.h);
   }
-  canvas.width = sz.w; canvas.height = sz.h; canvas.dataset.layout = layout;
-  canvas.dataset.vh = sz.vh; canvas.dataset.vw = sz.vw;
+  // stacked: leave a band under the video for the controls bar (on screen only; downloads have no band)
+  const gap = layout === "below" ? Math.round((CONTROLS_H * sz.w) / cssW) : 0;
+  canvas.width = sz.w; canvas.height = sz.h + gap; canvas.dataset.layout = layout; canvas.dataset.gap = gap;
+  canvas.dataset.vh = sz.vh; canvas.dataset.vw = sz.vw; canvas.dataset.padb = 0;
   canvas.style.width = `${Math.floor(cssW)}px`; canvas.style.height = "auto";
-  // keep the feet clear of the controls bar (canvas px)
-  canvas.dataset.padb = layout === "below" ? Math.round(((CONTROLS_H + 14) * sz.w) / cssW) : 0;
   placeControls();
 }
-const CONTROLS_H = 40;   // CSS px, the floating controls bar
+const CONTROLS_H = 30;   // CSS px, the thin controls bar under the video
 function scrollToPlayer() {
   const headerH = document.querySelector("header.top")?.offsetHeight || 0;
   const y = canvas.getBoundingClientRect().top + window.scrollY - headerH - 8;
@@ -373,15 +373,20 @@ function syncLayoutSwitch() {
   sw.hidden = window.innerWidth >= 700;
   for (const b of sw.querySelectorAll("button")) b.classList.toggle("on", b.dataset.layout === (prefs.layout || "stacked"));
 }
+// Stacked: the bar sits in the band right under the video, above the stats. Other layouts: under the player.
 function placeControls() {
   const ctr = $("controls"), box = canvas.parentElement;
-  if (ctr.parentElement !== box) box.appendChild(ctr);
-  ctr.classList.add("float");
-  const k = canvas.clientWidth / canvas.width;                      // canvas px -> CSS px
-  const left = canvas.offsetLeft, vw = (+canvas.dataset.vw || canvas.width) * k, vh = (+canvas.dataset.vh || canvas.height) * k;
-  ctr.style.left = `${left + 8}px`; ctr.style.width = `${Math.max(150, vw - 16)}px`;
-  ctr.style.top = `${canvas.offsetTop + vh - CONTROLS_H - 8}px`;
-  ctr.classList.toggle("narrow", vw < 300);
+  ctr.classList.add("thin"); ctr.classList.remove("narrow");
+  if (canvas.dataset.layout === "below") {
+    if (ctr.parentElement !== box) box.appendChild(ctr);
+    ctr.classList.add("float");
+    const k = canvas.clientWidth / canvas.width;                    // canvas px -> CSS px
+    ctr.style.left = `${canvas.offsetLeft}px`; ctr.style.width = `${canvas.clientWidth}px`;
+    ctr.style.top = `${canvas.offsetTop + (+canvas.dataset.vh) * k}px`;
+  } else {
+    if (ctr.parentElement === box) box.after(ctr);
+    ctr.classList.remove("float"); ctr.style.left = ctr.style.width = ctr.style.top = "";
+  }
 }
 function paint() {
   if (!state.result) return;
