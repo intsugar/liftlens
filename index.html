@@ -7,7 +7,7 @@
   <meta name="description" content="Upload a lifting video and get rep-by-rep range of motion, tempo, time under tension, speed and coaching notes. Runs entirely on your device.">
   <meta name="theme-color" content="#0d0d10">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='26' fill='none' stroke='%2334d359' stroke-width='8' stroke-dasharray='120 200' transform='rotate(-90 32 32)'/%3E%3Ccircle cx='32' cy='32' r='8' fill='%23fff'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="app.css?v=25">
+  <link rel="stylesheet" href="app.css?v=26">
 </head>
 <body>
   <header class="top">
@@ -101,13 +101,11 @@
 
         <div class="card">
           <div class="hero">
+            <div class="score-ring" id="score-ring"><svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="52" class="trk"/><circle cx="60" cy="60" r="52" class="val" id="score-arc"/></svg><div><b id="score">–</b><span>/100</span></div></div>
             <div class="hero-text">
+              <div class="score-label">SCORE</div>
               <div class="eyebrow" id="res-eyebrow"></div>
               <h2 id="res-title"></h2>
-            </div>
-            <div class="score-box">
-              <div class="score-label">SCORE</div>
-              <div class="score-ring" id="score-ring"><svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="52" class="trk"/><circle cx="60" cy="60" r="52" class="val" id="score-arc"/></svg><div><b id="score">–</b><span>/100</span></div></div>
             </div>
           </div>
           <p class="muted" id="res-sub"></p>
